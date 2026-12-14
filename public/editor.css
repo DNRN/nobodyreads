@@ -999,7 +999,8 @@
 	background: var(--nr-card);
 	border: 1px solid var(--nr-border);
 	border-radius: 18px;
-	overflow: hidden;
+	/* Row menus must escape the table, including on its last row. */
+	overflow: visible;
 }
 
 .nr-admin .editor-table th {
@@ -1056,6 +1057,109 @@
 
 .nr-admin .cell-status {
 	white-space: nowrap;
+}
+
+.nr-admin .cell-format {
+	white-space: nowrap;
+}
+
+.nr-admin .editor-format {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	font-weight: 600;
+}
+
+.nr-admin .editor-format svg {
+	width: 17px;
+	height: 17px;
+	color: var(--nr-muted);
+}
+
+.nr-admin .cell-format .badge-format {
+	margin-left: 8px;
+}
+
+.nr-admin .cell-row-actions {
+	width: 1%;
+	padding: 8px 12px !important;
+}
+
+.nr-admin .editor-row-menu {
+	position: relative;
+}
+
+.nr-admin .editor-row-menu[open] {
+	z-index: 20;
+}
+
+.nr-admin .editor-row-menu summary {
+	display: grid;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 9px;
+	color: var(--nr-muted);
+	cursor: pointer;
+	list-style: none;
+}
+
+.nr-admin .editor-row-menu summary::-webkit-details-marker {
+	display: none;
+}
+
+.nr-admin .editor-row-menu summary:hover,
+.nr-admin .editor-row-menu[open] summary {
+	background: var(--nr-surface);
+	color: var(--nr-text);
+}
+
+.nr-admin .editor-row-menu summary svg {
+	width: 20px;
+	height: 20px;
+}
+
+.nr-admin .editor-row-menu-items {
+	position: absolute;
+	top: calc(100% + 5px);
+	right: 0;
+	display: flex;
+	flex-direction: column;
+	min-width: 132px;
+	padding: 6px;
+	border: 1px solid var(--nr-border);
+	border-radius: 12px;
+	background: var(--nr-card);
+	box-shadow: var(--nr-shadow-lg);
+}
+
+.nr-admin .editor-table td .editor-row-menu-items a,
+.nr-admin .editor-row-menu-items button {
+	padding: 8px 10px;
+	border: none;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--nr-text);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.nr-admin .editor-table td .editor-row-menu-items a:hover,
+.nr-admin .editor-row-menu-items button:hover {
+	background: var(--nr-surface);
+	color: var(--nr-text);
+}
+
+.nr-admin .editor-row-menu-items .is-danger {
+	color: var(--nr-danger);
+}
+
+.nr-admin .editor-delete-dialog form {
+	margin: 0;
 }
 
 .nr-admin .cell-actions {
@@ -2393,6 +2497,7 @@
 	}
 
 	.nr-admin .editor-table .cell-slug,
+	.nr-admin .editor-table .cell-date,
 	.nr-admin .editor-table th:nth-child(2) {
 		display: none;
 	}

@@ -206,6 +206,8 @@ Content can be created two ways:
 1. **Admin UI** — browser editors at `/admin/editor` (CodeMirror 6 bundles in `public/`), saving via Hono `POST /admin/editor/save`.
 2. **CLI publish** — `npm run post -- content/foo.md` parses Markdown frontmatter with `gray-matter` and upserts into the database.
 
+The content list shows whether each post is text or audio. Its row actions open the editor or, once published, the public page and offer **Delete**; deletion asks for confirmation, permanently removes the item and its old-address redirects, and leaves uploaded media in the library.
+
 ### Rendering
 
 `src/content/render.ts` is the core renderer:
@@ -278,6 +280,8 @@ The admin UI is split across **two layers** by design:
 
 Live in `astro/_injected/admin/`. They are **not** file-system-routed in consuming apps; the `nobodyreadsAdmin()` integration injects routes at a configurable pattern (default `/admin`).
 
+Hosts can supply `vocabulary.siteNoun` through `NobodyreadsAdminContext`; the admin shell, dashboard, content editor, Design, and Settings use that lowercase noun in their localized copy, defaulting to `"site"`. This is copy localization, not a rename of the engine's code or data model. Hosts pass the same noun to `defaultHomePage` when seeding. Post-format destination hints live in `src/content/formats.ts` so the create menu, editor and publish dialog cannot drift. See [ADR 0006](adr/0006-hosts-choose-admin-vocabulary-through-context.md).
+
 Site identity is split by where a thing is seen. Name, tagline and logo — visible *on* the site — are Design → Brand. Favicon and the default social image — visible *elsewhere* — are Settings → Sharing & SEO, each with a preview of where it actually turns up (browser-tab chrome, social share card), since neither appears on the site itself. Custom token *values* are in Settings too; their keys are still defined in Design's template code. `{admin}/editor/site` redirects to Design; its `/save` route is unchanged and both screens post to it.
 
 Design (`/admin/layout`) is one shell reused by every tab: controls on the left, a single live preview on the right. Visual edits and hand-written template code render into the same preview. `Edit template code` swaps the visual tabs for the raw HTML/CSS/JS/tokens/JSON panes, which also hold revision history and theme import/export. `createSiteEditor` (`src/admin/client/site-editor.ts`) still owns serialisation, saving and the preview; tabs whose state lives in Svelte contribute through its `templatePatch` hook, and Brand saves its site settings through `beforeSave` so one Save button means one save.
@@ -317,6 +321,7 @@ interface NobodyreadsAdminContext {
   aiEnabled?: boolean;       // hides AI surfaces when no provider is configured
   paymentsEnabled?: boolean; // hides the Payments panel until money can be taken
   operatorNotes?: boolean;   // false: no server-setup diagnostics (hosted authors)
+  vocabulary?: { siteNoun: string }; // creator-facing noun; defaults to "site"
 }
 ```
 
@@ -331,7 +336,7 @@ The host Astro app must populate this via middleware before any admin page rende
 | Module | Routes (under `/admin`) | Purpose |
 |--------|-------------------------|---------|
 | `auth-routes` | login/logout | Password session when `EDITOR_PASSWORD` is set |
-| `content` | `/editor/save`, `/editor/delete`, `/editor/notify/:id` | Page CRUD; emails subscribers once per post when the publish dialog asks (`notify=on`), or later via "Email subscribers now" |
+| `content` | `/editor/save`, `/editor/delete/:id`, `/editor/notify/:id` | Page CRUD; emails subscribers once per post when the publish dialog asks (`notify=on`), or later via "Email subscribers now" |
 | `views` | `/collections/save`, `/collections/delete` | Collection CRUD |
 | `theme` | `/layout/*`, `/settings/*` | Template revisions, site settings |
 | `media` | `/media/upload`, `/media/delete`, etc. | File uploads via `busboy` |

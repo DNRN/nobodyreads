@@ -25,6 +25,10 @@
     /** Turn the draft into a post or a page before it goes out. */
     onKindChange: (to: "post" | "page") => void;
     format: PostFormat;
+    /** Registry-provided destination copy for the selected post format and page. */
+    postHint: string;
+    pageHint: string;
+    siteNoun?: string;
     title: string;
     /** Absolute public URL the item will have. */
     url: string;
@@ -50,6 +54,9 @@
     kind,
     onKindChange,
     format,
+    postHint,
+    pageHint,
+    siteNoun = "site",
     title,
     url,
     subscriberCount,
@@ -113,7 +120,7 @@
   {#if phase === "confirm"}
     <h2 id="nbr-publish-title" class="nbr-publish-title">Publish “{title || "Untitled"}”</h2>
     {#if kind === "home"}
-      <p class="nbr-publish-type">Your home page — the front door of your site.</p>
+      <p class="nbr-publish-type">Your home page — the front door of your {siteNoun}.</p>
     {:else}
       <fieldset class="nbr-publish-section">
         <legend class="nr-eyebrow">Publish as</legend>
@@ -127,7 +134,7 @@
           >
             <span class="nbr-publish-typecard-title">{format === "audio" ? "Episode" : "Post"}</span>
             <span class="nbr-publish-typecard-desc">
-              {format === "audio" ? "Dated, with a player, in your feeds" : "Dated, in your feed, can be emailed"}
+              {postHint}
             </span>
           </button>
           <button
@@ -139,7 +146,7 @@
           >
             <span class="nbr-publish-typecard-title">Page</span>
             <span class="nbr-publish-typecard-desc">
-              {format === "audio" ? "Switch the format to text first" : "Standalone, like About. Never emailed"}
+              {format === "audio" ? "Switch the format to text first" : pageHint}
             </span>
           </button>
         </div>
@@ -170,7 +177,7 @@
 
       {#if kind === "post"}
         {#if !emailEnabled}
-          <p class="hint">Email isn't set up for this site, so subscribers aren't emailed.</p>
+          <p class="hint">Email isn't set up for this {siteNoun}, so subscribers aren't emailed.</p>
         {:else if notifiedAt}
           <p class="hint">Subscribers were emailed about this post on {formatDate(notifiedAt)}.</p>
         {:else if subscriberCount === 0}
@@ -193,15 +200,15 @@
 
         <label class="nbr-check">
           <input type="checkbox" bind:checked={inFeed} />
-          <span>{format === "audio" ? "Add to your RSS and podcast feeds" : "Add to your RSS feed"}</span>
+          <span>{format === "audio" ? "Podcast apps (Apple, Spotify…)" : "Feed apps (RSS)"}</span>
         </label>
         {#if format === "audio" && accessTier !== "public" && inFeed}
-          <p class="hint">Only public episodes join the podcast feed; this one stays on your site.</p>
+          <p class="hint">Only public episodes appear in podcast apps; this one stays on your {siteNoun}.</p>
         {/if}
       {:else if kind === "page"}
         <label class="nbr-check">
           <input type="checkbox" checked={inMenu} onchange={(e) => setInMenu(e.currentTarget.checked)} />
-          <span>Show in your site's menu{inMenu ? ` as “${navLabel}”` : ""}</span>
+          <span>Show in your {siteNoun}'s menu{inMenu ? ` as “${navLabel}”` : ""}</span>
         </label>
       {/if}
     </fieldset>

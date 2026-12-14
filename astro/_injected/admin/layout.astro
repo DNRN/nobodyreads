@@ -21,6 +21,7 @@ import type { ComponentMap } from "nobodyreads";
 import { createMediaStorage } from "nobodyreads/storage";
 
 const ctx = requireAdminContext(Astro.locals);
+const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
 const layoutBase = `${ctx.adminBase}/layout`;
 const themeBase = `${ctx.adminBase}/theme`;
 const previewUrl = `${ctx.siteBase.replace(/\/$/, "")}/preview`;
@@ -101,6 +102,7 @@ function formatDateTime(iso: string): string {
       previewUrl={previewUrl}
       aiEnabled={ctx.aiEnabled}
       siteName={settings[SETTING_SITE_NAME] ?? ""}
+      siteNoun={siteNoun}
       siteTagline={settings[SETTING_SITE_TAGLINE] ?? ""}
       siteLogo={siteLogo}
       siteLogoUrl={siteLogoUrl}

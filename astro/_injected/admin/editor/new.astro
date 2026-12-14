@@ -2,9 +2,10 @@
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import PageEditor from "../../../components/admin/PageEditor.svelte";
 import { contentListHref, requireAdminContext } from "nobodyreads/astro/context";
-import { initDb, findPageByKind, resolveSiteName, countSubscribers, isEmailEnabled, POST_FORMATS, postFormat, type PageKind } from "nobodyreads";
+import { initDb, findPageByKind, resolveSiteName, countSubscribers, isEmailEnabled, PAGE_CREATE_HINT, POST_FORMATS, postFormat, type PageKind } from "nobodyreads";
 
 const ctx = requireAdminContext(Astro.locals);
+const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
 // The publish dialog says how many people an email reaches.
 const { verified: subscriberCount } = await countSubscribers(await initDb(), ctx.tenantId);
 const previewBase = `${ctx.siteBase.replace(/\/$/, "")}/preview`;
@@ -44,7 +45,9 @@ const newWhat = kind === "home" ? "home page" : format === "text" ? kind : postF
     previewBase={previewBase}
     kind={kind}
     format={format}
-    formats={POST_FORMATS.map(({ id, label }) => ({ id, label }))}
+    formats={POST_FORMATS.map(({ id, label, createHint }) => ({ id, label, hint: createHint(siteNoun) }))}
+    pageHint={PAGE_CREATE_HINT}
+    siteNoun={siteNoun}
     siteBase={ctx.siteBase}
     subscriberCount={subscriberCount}
     emailEnabled={ctx.emailEnabled ?? isEmailEnabled()}

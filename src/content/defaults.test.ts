@@ -28,11 +28,21 @@ describe("starter content", () => {
     expect(buildDefaultHomeContent("/alice/admin")).toContain("(/alice/admin)");
   });
 
+  it("defaults to site and accepts the host's noun", () => {
+    expect(buildDefaultHomeContent()).toContain("# Welcome to your new site");
+    expect(buildDefaultHomeContent("/admin", "plot")).toContain("# Welcome to your new plot");
+  });
+
   it("builds a home page carrying that content", () => {
     const page = defaultHomePage({ title: "Alice", date: "2026-01-01" });
 
     expect(page.kind).toBe("home");
     expect(page.published).toBe(true);
     expect(page.content).toContain(DEFAULT_COLLECTION_SLUG);
+    expect(page.excerpt).toBe("Your site. Your words.");
+
+    const hosted = defaultHomePage({ title: "Alice", date: "2026-01-01", siteNoun: "plot" });
+    expect(hosted.content).toContain("# Welcome to your new plot");
+    expect(hosted.excerpt).toBe("Your plot. Your words.");
   });
 });

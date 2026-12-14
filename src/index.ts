@@ -431,7 +431,7 @@ export type {
   PostFormat,
   FaqItem,
 } from "./content/types.js";
-export { POST_FORMATS, postFormat } from "./content/formats.js";
+export { PAGE_CREATE_HINT, POST_FORMATS, postFormat } from "./content/formats.js";
 export type { PostFormatSpec } from "./content/formats.js";
 export { DEFAULT_TENANT_ID, PLATFORM_TENANT_ID } from "./shared/types.js";
 export type { Tenant } from "./shared/types.js";

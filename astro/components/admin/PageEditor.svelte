@@ -24,7 +24,11 @@
     /** Format of a new post (the create menu's `?format=`); an existing page brings its own. */
     format?: PostFormat;
     /** Every post format, for the top bar's format switch. */
-    formats?: { id: PostFormat; label: string }[];
+    formats?: { id: PostFormat; label: string; hint: string }[];
+    /** Registry-provided copy for a standalone page. */
+    pageHint: string;
+    /** Host's lowercase singular noun for the site. */
+    siteNoun?: string;
     /**
      * The resolved site name. The home page's title mirrors it rather than
      * being separately editable — see the title field below.
@@ -46,6 +50,8 @@
     kind: kindProp,
     format: formatProp = "text",
     formats = [],
+    pageHint,
+    siteNoun = "site",
     siteName = "",
     siteBase = "/",
     subscriberCount = 0,
@@ -109,6 +115,7 @@
   // Switching back to text keeps the chosen file here, so switching again
   // re-attaches it.
   let format = $state<PostFormat>(p.format ?? (p.episode ? "audio" : "text"));
+  const currentFormatHint = $derived(formats.find((f) => f.id === format)?.hint ?? "");
   let audioMediaId = $state(p.episode?.audioMediaId ?? "");
   let episodeNumber = $state(p.episode?.number != null ? String(p.episode.number) : "");
   let seasonNumber = $state(p.episode?.season != null ? String(p.episode.season) : "");
@@ -1309,7 +1316,7 @@
         <div class="nbr-field">
           <label for="excerpt">Summary</label>
           <textarea id="excerpt" name="excerpt" rows="3" bind:value={excerpt}></textarea>
-          <p class="hint">Shown in listings, the feed and search results.</p>
+          <p class="hint">Shown in listings, feed apps and search results.</p>
         </div>
 
         {#if kind === "post"}
@@ -1338,11 +1345,7 @@
               ><span>Page</span></button>
             </span>
             <p class="hint">
-              {kind === "post" && format === "audio"
-                ? "An episode stays a post. Switch the format to text to make it a page."
-                : kind === "post"
-                  ? "Dated, in your feed. A page stands on its own, like About."
-                  : "Standalone, like About. A post is dated and goes in your feed."}
+              {kind === "post" ? currentFormatHint : pageHint}
               {published ? " Switching moves it; the old address redirects." : ""}
             </p>
           </div>
@@ -1541,6 +1544,9 @@
     {kind}
     onKindChange={changeKind}
     {format}
+    postHint={currentFormatHint}
+    {pageHint}
+    {siteNoun}
     {title}
     url={publicUrl}
     {subscriberCount}

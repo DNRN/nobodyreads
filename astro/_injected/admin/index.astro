@@ -4,6 +4,7 @@ import { requireAdminContext } from "nobodyreads/astro/context";
 import { initDb, listAllPages, countPendingFlags, countSubscribers } from "nobodyreads";
 
 const ctx = requireAdminContext(Astro.locals);
+const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
 
 const db = await initDb();
 const pages = await listAllPages(db, ctx.tenantId);
@@ -61,13 +62,13 @@ const checklist: {
   {
     done: publishedPosts > 0,
     label: "Publish your first post",
-    sub: "Publishing puts it on your site — and, if you choose, in your subscribers' inboxes.",
+    sub: `Publishing puts it on your ${siteNoun} — and, if you choose, in your subscribers' inboxes.`,
     action: latestDraft ? "Keep writing" : "Start writing",
     href: latestDraft ? `${ctx.editorBase}/${latestDraft.id}` : `${ctx.editorBase}/new`,
   },
   {
     done: subscribers.verified > 0,
-    label: "Share your site",
+    label: `Share your ${siteNoun}`,
     sub: "Anyone who subscribes gets every new post by email.",
     action: "Copy link",
     copyUrl: ctx.siteBase,
@@ -187,7 +188,7 @@ const stats = [
           var url = new URL(button.getAttribute("data-copy-url"), location.origin).href;
           navigator.clipboard.writeText(url).then(
             function () { button.textContent = "Copied"; },
-            function () { window.prompt("Copy your site's address:", url); }
+            function () { window.prompt("Copy this address:", url); }
           );
         });
       });

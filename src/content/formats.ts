@@ -12,8 +12,8 @@ export interface PostFormatSpec {
   label: string;
   /** Entry in the "New post" menu. */
   createLabel: string;
-  /** One line under `createLabel` on what this makes. */
-  createHint: string;
+  /** One line under `createLabel` on what this makes and where it goes. */
+  createHint: (siteNoun?: string) => string;
   /** Stored `content_type`; NULL is text. */
   contentType: string | null;
   /** What the subscriber email calls it: "New episode: …". */
@@ -27,7 +27,7 @@ export const POST_FORMATS: readonly PostFormatSpec[] = [
     id: "text",
     label: "Text",
     createLabel: "Text post",
-    createHint: "Dated, in your feed, can be emailed to subscribers",
+    createHint: (siteNoun = "site") => `Dated. On your ${siteNoun}, by email, in feed apps.`,
     contentType: null,
     noun: "post",
     verb: "Read post",
@@ -36,12 +36,15 @@ export const POST_FORMATS: readonly PostFormatSpec[] = [
     id: "audio",
     label: "Audio",
     createLabel: "Audio episode",
-    createHint: "A recording first, show notes below — joins your podcast feed",
+    createHint: (siteNoun = "site") => `Recording first. On your ${siteNoun}, by email, in podcast apps.`,
     contentType: "audio",
     noun: "episode",
     verb: "Listen",
   },
 ];
+
+/** Pages have no format registry entry because they are text-only. */
+export const PAGE_CREATE_HINT = "Standalone, like About. Never emailed.";
 
 /** The spec for a format; unknown values fall back to text. */
 export function postFormat(id: string | null | undefined): PostFormatSpec {

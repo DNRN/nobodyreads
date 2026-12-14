@@ -20,6 +20,8 @@ export interface DefaultHomePageOptions {
    * tenant-scoped path such as "/alice/admin".
    */
   adminHref?: string;
+  /** Host's lowercase singular noun for the site. Defaults to "site". */
+  siteNoun?: string;
 }
 
 /**
@@ -29,9 +31,9 @@ export interface DefaultHomePageOptions {
  * is how the admin "Get started" checklist knows to stop nudging them to
  * personalize it.
  */
-export function buildDefaultHomeContent(adminHref = "/admin"): string {
+export function buildDefaultHomeContent(adminHref = "/admin", siteNoun = "site"): string {
   return [
-    "# Welcome to your new site",
+    `# Welcome to your new ${siteNoun}`,
     "",
     "This is your home page, and right now it's still wearing the default text. Let's make it yours.",
     "",
@@ -71,8 +73,8 @@ export function defaultHomePage(options: DefaultHomePageOptions): Page {
     id: "home",
     slug: "home",
     title: options.title,
-    content: buildDefaultHomeContent(options.adminHref),
-    excerpt: "Your site. Your words.",
+    content: buildDefaultHomeContent(options.adminHref, options.siteNoun),
+    excerpt: `Your ${options.siteNoun ?? "site"}. Your words.`,
     tags: [],
     date: options.date,
     published: true,

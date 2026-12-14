@@ -1,5 +1,11 @@
 import type { SiteContext } from "../render/context.js";
-import { POST_FORMATS } from "../content/formats.js";
+import { PAGE_CREATE_HINT, POST_FORMATS } from "../content/formats.js";
+
+/** User-facing nouns a host can localize without forking the admin. */
+export interface AdminVocabulary {
+  /** Lowercase singular noun for the hosted site, e.g. "site". */
+  siteNoun: string;
+}
 
 /**
  * Runtime context for the injected admin pages.
@@ -67,6 +73,8 @@ export interface NobodyreadsAdminContext {
    * hosts pass the tenant's display name.
    */
   siteName?: string;
+  /** Host vocabulary for creator-facing copy. Defaults to `{ siteNoun: "site" }`. */
+  vocabulary?: AdminVocabulary;
   /**
    * Where the admin header's wordmark links to. Defaults to `adminBase` (the
    * dashboard's own root) for a self-hosted, single-tenant deployment that has
@@ -146,6 +154,7 @@ export function makeAdminContext(
     operatorNotes: input.operatorNotes,
     payoutSettingsHref: input.payoutSettingsHref,
     siteName: input.siteName,
+    vocabulary: input.vocabulary,
     homeUrl: input.homeUrl ?? adminBase,
     hostNav: input.hostNav,
   };
@@ -193,10 +202,12 @@ export function contentListHref(adminBase: string, kind?: "post" | "page"): stri
  * group, with exactly one item marked active (the most specific match).
  */
 export function buildAdminNav(
-  ctx: Pick<NobodyreadsAdminContext, "adminBase" | "aiEnabled" | "paymentsEnabled" | "hostNav">,
+  ctx: Pick<NobodyreadsAdminContext, "adminBase" | "aiEnabled" | "paymentsEnabled" | "hostNav" | "vocabulary">,
   at: AdminNavLocation
 ): AdminNavGroup[] {
   const base = ctx.adminBase;
+  const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
+  const siteNounLabel = siteNoun.charAt(0).toUpperCase() + siteNoun.slice(1);
   const host = (group: AdminHostNavItem["group"]) =>
     (ctx.hostNav ?? [])
       .filter((h) => h.group === group)
@@ -229,7 +240,7 @@ export function buildAdminNav(
       label: "Settings",
       items: [
         { id: "design", label: "Design", href: `${base}/layout`, badge: ctx.aiEnabled ? "AI" : undefined },
-        { id: "site", label: "Site", href: `${base}/settings` },
+        { id: "site", label: siteNounLabel, href: `${base}/settings` },
         ...host("settings"),
       ],
     },
@@ -290,12 +301,13 @@ export interface AdminCreateItem {
  * post); `items` fill its ▾ menu — every post format, then the rest.
  */
 export function buildCreateMenu(
-  ctx: Pick<NobodyreadsAdminContext, "adminBase" | "editorBase">
+  ctx: Pick<NobodyreadsAdminContext, "adminBase" | "editorBase" | "vocabulary">
 ): { primary: AdminCreateItem; items: AdminCreateItem[] } {
+  const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
   const formats: AdminCreateItem[] = POST_FORMATS.map((f) => ({
     id: f.id,
     label: f.createLabel,
-    hint: f.createHint,
+    hint: f.createHint(siteNoun),
     href: f.id === "text" ? `${ctx.editorBase}/new` : `${ctx.editorBase}/new?format=${f.id}`,
   }));
   return {
@@ -305,14 +317,14 @@ export function buildCreateMenu(
       {
         id: "page",
         label: "Page",
-        hint: "Standalone, like About — can sit in your menu",
+        hint: PAGE_CREATE_HINT,
         href: `${ctx.editorBase}/new?kind=page`,
         separatorBefore: true,
       },
       {
         id: "import",
         label: "Import…",
-        hint: "Turn an existing site or document into drafts",
+        hint: `Turn an existing ${siteNoun} or document into drafts`,
         href: `${ctx.adminBase}/import`,
       },
     ],

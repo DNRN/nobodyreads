@@ -25,6 +25,7 @@ import type { CustomToken } from "nobodyreads";
 import { createMediaStorage } from "nobodyreads/storage";
 
 const ctx = requireAdminContext(Astro.locals);
+const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
 const emailEnabled = ctx.emailEnabled ?? isEmailEnabled();
 // Server setup notes are for the operator; see `operatorNotes`.
 const operatorNotes = ctx.operatorNotes !== false;
@@ -104,6 +105,7 @@ const podcastValue: Record<string, string> = {
             ogImage={ogImage}
             ogImageUrl={resolveMediaValue(ogImage, mediaUrl)}
             siteName={settings[SETTING_SITE_NAME] ?? process.env.SITE_NAME ?? ""}
+            siteNoun={siteNoun}
             siteTagline={settings[SETTING_SITE_TAGLINE] ?? process.env.SITE_TAGLINE ?? ""}
             siteHost={siteHost}
           />
@@ -114,7 +116,7 @@ const podcastValue: Record<string, string> = {
         <span class="nr-eyebrow">Discoverability</span>
         <div class="nbr-settings-card">
           <p class="hint" style="margin-top:0">
-            How search engines and AI crawlers treat this site. These are requests,
+            How search engines and AI crawlers treat this {siteNoun}. These are requests,
             not enforcement — well-behaved crawlers honour them, and the rest never
             asked.
           </p>
@@ -279,7 +281,7 @@ const podcastValue: Record<string, string> = {
           <span class="nr-eyebrow">AI provider</span>
           <div class="nbr-settings-card">
             <p id="ai-provider-intro" class="hint" style="margin-top:0">
-              By default your site uses the free built-in model. Bring your own provider and key to
+              By default your {siteNoun} uses the free built-in model. Bring your own provider and key to
               use your own quota instead. Your key is encrypted and never shown again.
             </p>
             <form

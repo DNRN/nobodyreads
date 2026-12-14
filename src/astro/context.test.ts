@@ -81,6 +81,31 @@ describe("buildCreateMenu", () => {
     expect(formatItems.map((i) => i.id)).toEqual(POST_FORMATS.map((f) => f.id));
     expect(new Set(formatItems.map((i) => i.href)).size).toBe(POST_FORMATS.length);
     expect(formatItems.find((i) => i.id === "audio")?.href).toBe("/admin/editor/new?format=audio");
+    expect(menu.items.map((item) => item.hint)).toMatchInlineSnapshot(`
+      [
+        "Dated. On your site, by email, in feed apps.",
+        "Recording first. On your site, by email, in podcast apps.",
+        "Standalone, like About. Never emailed.",
+        "Turn an existing site or document into drafts",
+      ]
+    `);
+  });
+
+  it("uses the host's site noun in every applicable destination hint", () => {
+    const menu = buildCreateMenu({
+      adminBase: "/admin",
+      editorBase: "/admin/editor",
+      vocabulary: { siteNoun: "plot" },
+    });
+
+    expect(menu.items.map((item) => item.hint)).toMatchInlineSnapshot(`
+      [
+        "Dated. On your plot, by email, in feed apps.",
+        "Recording first. On your plot, by email, in podcast apps.",
+        "Standalone, like About. Never emailed.",
+        "Turn an existing plot or document into drafts",
+      ]
+    `);
   });
 });
 
@@ -90,5 +115,13 @@ describe("makeAdminContext", () => {
   it("leaves operator notes on unless the host turns them off", () => {
     expect(makeAdminContext(input).operatorNotes).toBeUndefined();
     expect(makeAdminContext({ ...input, operatorNotes: false }).operatorNotes).toBe(false);
+  });
+
+  it("preserves host vocabulary and labels the settings nav with it", () => {
+    const ctx = makeAdminContext({ ...input, vocabulary: { siteNoun: "plot" } });
+    expect(ctx.vocabulary).toEqual({ siteNoun: "plot" });
+    expect(ids(buildAdminNav(ctx, { pathname: "/admin" }), "settings")).toContain("site");
+    expect(buildAdminNav(ctx, { pathname: "/admin" })[2].items.find((item) => item.id === "site")?.label).toBe("Plot");
+    expect(buildAdminNav(input, { pathname: "/admin" })[2].items.find((item) => item.id === "site")?.label).toBe("Site");
   });
 });

@@ -10,6 +10,7 @@
     ogImageUrl: string | null;
     /** Shown in the previews so they look like the real thing. */
     siteName: string;
+    siteNoun?: string;
     siteTagline: string;
     siteHost: string;
   }
@@ -21,6 +22,7 @@
     ogImage,
     ogImageUrl,
     siteName,
+    siteNoun = "site",
     siteTagline,
     siteHost,
   }: Props = $props();
@@ -144,7 +146,7 @@
           + Add an image (1200×630)
         </button>
       {/if}
-      <p class="hint">Shown when a link to your site is shared. Feeds the Open Graph tags.</p>
+      <p class="hint">Shown when a link to your {siteNoun} is shared. Feeds the Open Graph tags.</p>
     </div>
 
     {#if statusText}
@@ -168,7 +170,7 @@
           <img src={faviconPreview} alt="" />
         {/if}
       </span>
-      <span class="nbr-tabchrome-title">{siteName || "Your site"}</span>
+      <span class="nbr-tabchrome-title">{siteName || `Your ${siteNoun}`}</span>
       <span class="nbr-tabchrome-close">×</span>
     </div>
 
@@ -180,7 +182,7 @@
       </div>
       <div class="nbr-sharecard-body">
         <span class="nbr-sharecard-host">{siteHost}</span>
-        <strong class="nbr-sharecard-title">{siteName || "Your site"}</strong>
+        <strong class="nbr-sharecard-title">{siteName || `Your ${siteNoun}`}</strong>
         {#if siteTagline}
           <span class="nbr-sharecard-desc">{siteTagline}</span>
         {/if}

@@ -45,6 +45,7 @@
     aiEnabled?: boolean;
     /** Current site identity, for the Brand tab. */
     siteName?: string;
+    siteNoun?: string;
     siteTagline?: string;
     siteLogo?: string;
     siteLogoUrl?: string | null;
@@ -71,6 +72,7 @@
     previewUrl,
     aiEnabled = false,
     siteName = "",
+    siteNoun = "site",
     siteTagline = "",
     siteLogo = "",
     siteLogoUrl = null,
@@ -80,6 +82,8 @@
     themeMeta = null,
     revisions = [],
   }: Props = $props();
+
+  const siteNounLabel = siteNoun.charAt(0).toUpperCase() + siteNoun.slice(1);
 
   function isHexColor(value: string): boolean {
     return /^#[0-9a-fA-F]{3,8}$/.test(value);
@@ -93,9 +97,9 @@
   type TabId = "brand" | "ai" | "theme" | "layout" | "components";
 
   const tabs: { id: TabId; label: string; hint: string }[] = [
-    { id: "brand", label: "Brand", hint: "your site" },
+    { id: "brand", label: "Brand", hint: `your ${siteNoun}` },
     ...(aiEnabled ? [{ id: "ai" as TabId, label: "AI", hint: "the proposal" }] : []),
-    { id: "theme", label: "Theme", hint: "your site" },
+    { id: "theme", label: "Theme", hint: `your ${siteNoun}` },
     { id: "layout", label: "Layout", hint: "your home page" },
     { id: "components", label: "Components", hint: "your home page" },
   ];
@@ -478,7 +482,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
       credentials: "same-origin",
       body,
     });
-    if (!res.ok) throw new Error(`Saving site identity failed (${res.status})`);
+      if (!res.ok) throw new Error(`Saving ${siteNoun} identity failed (${res.status})`);
   }
 
   // --- Wiring --------------------------------------------------------------
@@ -652,7 +656,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
   <header class="nbr-design-head">
     <div>
       <h2 class="nr-title nbr-design-title">Design</h2>
-      <p class="nbr-design-sub">Your site's look and identity. Changes save as a draft first.</p>
+      <p class="nbr-design-sub">Your {siteNoun}'s look and identity. Changes save as a draft first.</p>
     </div>
     <div class="nbr-design-actions">
       <div class="nbr-viewas" role="group" aria-label="Preview as">
@@ -711,7 +715,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
     <div class="nbr-design-controls">
       {#if !codeMode && activeTab === "brand"}
         <div class="nbr-control">
-          <label class="nr-eyebrow" for="brand-name">Site name</label>
+          <label class="nr-eyebrow" for="brand-name">{siteNounLabel} name</label>
           <input
             id="brand-name"
             type="text"
@@ -722,7 +726,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
           <p class="hint">
             Shown in the header. Feeds <code>{"{{siteName}}"}</code>.
             {#if !brandName && siteNamePlaceholder}
-              Unset — the site is using <strong>{siteNamePlaceholder}</strong>.
+              Unset — the {siteNoun} is using <strong>{siteNamePlaceholder}</strong>.
             {/if}
           </p>
         </div>
@@ -761,7 +765,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
                 >Remove</button>
               {/if}
               <p class="hint">
-                {brandLogo ? "Feeds {{siteLogo}}." : "No logo — the site name shows instead."}
+                {brandLogo ? "Feeds {{siteLogo}}." : `No logo — the ${siteNoun} name shows instead.`}
               </p>
             </div>
           </div>
@@ -770,7 +774,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
         <p class="nbr-note">
           Favicon and the default social image live in
           <a href={`${adminBase}/settings`}>Settings · Sharing &amp; SEO</a> — they are about how
-          your site looks <em>elsewhere</em>, not on the page.
+          your {siteNoun} looks <em>elsewhere</em>, not on the page.
         </p>
       {/if}
 
@@ -969,8 +973,8 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
 
       {#if !codeMode && activeTab === "layout"}
         <div class="nbr-control">
-          <span class="nr-eyebrow">Site intro</span>
-          <div class="nr-segmented" role="radiogroup" aria-label="Site intro">
+          <span class="nr-eyebrow">{siteNounLabel} intro</span>
+          <div class="nr-segmented" role="radiogroup" aria-label={`${siteNounLabel} intro`}>
             {#each heroStyles as option}
               <label class="nr-segmented-option">
                 <input
@@ -1034,7 +1038,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
           <span class="nr-eyebrow">In the header</span>
           <label class="nbr-check">
             <input type="checkbox" bind:checked={showHero} onchange={touched} />
-            <span>Site intro (avatar, name, tagline)</span>
+            <span>{siteNounLabel} intro (avatar, name, tagline)</span>
           </label>
           <label class="nbr-check">
             <input type="checkbox" bind:checked={showNav} onchange={touched} />
@@ -1360,7 +1364,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
           {#if !codeMode && activeTab === "components"}
             {selected?.label} · live specimen
           {:else}
-            Live preview · {codeMode ? "your site" : tabs.find((t) => t.id === activeTab)?.hint}
+            Live preview · {codeMode ? `your ${siteNoun}` : tabs.find((t) => t.id === activeTab)?.hint}
           {/if}
         </span>
         <a href={previewUrl} target="_blank" rel="noreferrer" class="btn btn-ghost btn-sm">Open ↗</a>

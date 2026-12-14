@@ -1,10 +1,11 @@
 ---
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import { contentListHref, requireAdminContext } from "nobodyreads/astro/context";
-import { initDb, listAllPages, listMedia, resolveSiteName, type Page } from "nobodyreads";
+import { initDb, listAllPages, listMedia, postFormat, resolveSiteName, type Page } from "nobodyreads";
 import { formatDuration } from "nobodyreads/duration";
 
 const ctx = requireAdminContext(Astro.locals);
+const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
 
 const db = await initDb();
 const pages = await listAllPages(db, ctx.tenantId);
@@ -54,9 +55,9 @@ const kinds: ("post" | "page")[] = filter ? [filter] : ["post", "page"];
 const heading = filter === "post" ? "Posts" : filter === "page" ? "Pages" : "Content";
 const intro =
   filter === "post"
-    ? "Dated writing. Shows up in your feed, and can be emailed to subscribers."
+    ? postFormat("text").createHint(siteNoun)
     : filter === "page"
-      ? "Standalone pages like About or Contact. Add them to your site's menu."
+      ? `Standalone pages like About or Contact. Add them to your ${siteNoun}'s menu.`
       : "Everything you've made, in one calm place.";
 const newHref = `${ctx.editorBase}/new${filter === "page" ? "?kind=page" : ""}`;
 const isEmpty = kinds.every((kind) => groups[kind].length === 0);
@@ -69,9 +70,9 @@ if (groups.post.some((p) => p.format === "audio")) {
 }
 function formatBadge(p: Page): string | null {
   if (p.format !== "audio") return null;
-  if (!p.episode) return "episode · needs audio";
+  if (!p.episode) return "needs audio";
   const seconds = durations.get(p.episode.audioMediaId);
-  return seconds ? `episode · ${formatDuration(seconds)}` : "episode";
+  return seconds ? formatDuration(seconds) : null;
 }
 ---
 <AdminLayout
@@ -87,9 +88,6 @@ function formatBadge(p: Page): string | null {
           <h2>{heading}</h2>
           <p class="home-substat" style="margin-top:6px">{intro}</p>
         </div>
-        {filter && (
-          <a href={newHref} class="btn btn-primary btn-sm">{filter === "page" ? "New page" : "New post"}</a>
-        )}
       </div>
       {filter !== "post" && (
       <section class="editor-home" aria-label="Home page">
@@ -98,7 +96,7 @@ function formatBadge(p: Page): string | null {
           {homePage ? (
             <a href={`${ctx.editorBase}/${homePage.id}`} class="editor-home-title">{siteName}</a>
           ) : (
-            <p class="editor-home-empty">The front page of your site. Every site has exactly one.</p>
+            <p class="editor-home-empty">The front page of your {siteNoun}. Every {siteNoun} has exactly one.</p>
           )}
         </div>
         <div class="editor-home-meta">
@@ -129,7 +127,14 @@ function formatBadge(p: Page): string | null {
             {!filter && <h3>{kindLabel(kind)}s</h3>}
             <table class="editor-table">
               <thead>
-                <tr><th>Title</th><th>URL</th><th>Status</th><th>Date</th></tr>
+                <tr>
+                  <th>Title</th>
+                  <th>URL</th>
+                  {kind === "post" && <th>Format</th>}
+                  <th>Status</th>
+                  <th class="cell-date">Date</th>
+                  <th aria-label="Actions"></th>
+                </tr>
               </thead>
               <tbody>
                 {items.map((p) => {
@@ -138,15 +143,45 @@ function formatBadge(p: Page): string | null {
                   <tr>
                     <td>
                       <a href={`${ctx.editorBase}/${p.id}`}>{p.title}</a>
-                      {badge && <span class="badge badge-format">{badge}</span>}
                     </td>
                     <td class="cell-slug">{viewUrl(p)}</td>
+                    {kind === "post" && (
+                      <td class="cell-format">
+                        <span class="editor-format">
+                          {p.format === "audio" ? (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+                          ) : (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h12M4 18h14"/></svg>
+                          )}
+                          {p.format === "audio" ? "Audio" : "Text"}
+                        </span>
+                        {badge && <span class="badge badge-format">{badge}</span>}
+                      </td>
+                    )}
                     <td class="cell-status">
                       {p.published
                         ? <span class="badge badge-published">published</span>
                         : <span class="badge badge-draft">draft</span>}
                     </td>
                     <td class="cell-date">{formatDate(p.date)}</td>
+                    <td class="cell-row-actions">
+                      <details class="editor-row-menu">
+                        <summary aria-label={`Actions for ${p.title || "Untitled"}`}>
+                          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+                        </summary>
+                        <div class="editor-row-menu-items">
+                          <a href={`${ctx.editorBase}/${p.id}`}>Open</a>
+                          {p.published && <a href={viewUrl(p)} target="_blank" rel="noreferrer">View</a>}
+                          <button
+                            type="button"
+                            class="is-danger"
+                            data-delete-page
+                            data-delete-url={`${ctx.editorBase}/delete/${p.id}`}
+                            data-delete-title={p.title || "Untitled"}
+                          >Delete</button>
+                        </div>
+                      </details>
+                    </td>
                   </tr>
                   );
                 })}
@@ -157,4 +192,42 @@ function formatBadge(p: Page): string | null {
       })}
     </div>
   </main>
+
+  <dialog id="delete-page-dialog" class="nbr-publish editor-delete-dialog" aria-labelledby="delete-page-title">
+    <form id="delete-page-form" method="post">
+      <h2 id="delete-page-title" class="nbr-publish-title">Delete “<span id="delete-page-name"></span>”?</h2>
+      <p class="nbr-publish-type">This permanently removes it and any old-address redirects. Uploaded media stays in your library.</p>
+      <div class="nbr-publish-actions">
+        <button id="cancel-delete-page" type="button" class="btn btn-sm">Cancel</button>
+        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script is:inline>
+    const deleteDialog = document.getElementById("delete-page-dialog");
+    const deleteForm = document.getElementById("delete-page-form");
+    const deleteName = document.getElementById("delete-page-name");
+    const cancelDelete = document.getElementById("cancel-delete-page");
+
+    if (deleteDialog instanceof HTMLDialogElement && deleteForm instanceof HTMLFormElement && deleteName) {
+      let deleteTrigger = null;
+      document.querySelectorAll("[data-delete-page]").forEach((button) => {
+        button.addEventListener("click", () => {
+          deleteForm.action = button.getAttribute("data-delete-url") || "";
+          deleteName.textContent = button.getAttribute("data-delete-title") || "Untitled";
+          deleteTrigger = button.closest("details")?.querySelector("summary");
+          button.closest("details")?.removeAttribute("open");
+          deleteDialog.showModal();
+        });
+      });
+      cancelDelete?.addEventListener("click", () => deleteDialog.close());
+      deleteDialog.addEventListener("close", () => deleteTrigger?.focus());
+      document.addEventListener("click", (event) => {
+        document.querySelectorAll("details.editor-row-menu[open]").forEach((menu) => {
+          if (event.target instanceof Node && !menu.contains(event.target)) menu.removeAttribute("open");
+        });
+      });
+    }
+  </script>
 </AdminLayout>

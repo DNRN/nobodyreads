@@ -29,6 +29,7 @@ const logoutHref = adminCtx?.logoutHref ?? `${adminBase}/logout`;
 // central hub" link. A self-hosted, single-tenant deployment has no wider hub,
 // so it falls back to the dashboard's own root.
 const homeUrl = adminCtx?.homeUrl ?? adminBase;
+const siteNoun = adminCtx?.vocabulary?.siteNoun ?? "site";
 
 // AI and payments flags come from the admin context so no per-page prop
 // threading is required; hiding Earnings is presentation, never a gate.
@@ -38,12 +39,14 @@ const navGroups = buildAdminNav(
     aiEnabled: adminCtx?.aiEnabled,
     paymentsEnabled: adminCtx?.paymentsEnabled,
     hostNav: adminCtx?.hostNav,
+    vocabulary: adminCtx?.vocabulary,
   },
   { pathname: Astro.url.pathname, search: Astro.url.search, activeHref }
 );
 const createMenu = buildCreateMenu({
   adminBase,
   editorBase: adminCtx?.editorBase ?? `${adminBase}/editor`,
+  vocabulary: adminCtx?.vocabulary,
 });
 
 const devReload = import.meta.env.DEV
@@ -128,7 +131,7 @@ function navIcon(item: { id: string; icon?: string }): string {
           <a class="nr-admin-logo" href={homeUrl}>nobodyreads<span class="nr-dot">.</span></a>
         </div>
         <div class="nr-admin-header-right">
-          <a href={siteBase} target="_blank">View site ↗</a>
+          <a href={siteBase} target="_blank">View {siteNoun} ↗</a>
           <button
             type="button"
             class="nr-admin-theme-toggle"

@@ -44,6 +44,14 @@ export interface NobodyreadsAdminContext {
    */
   emailEnabled?: boolean;
   /**
+   * Whether the admin may explain how the server is set up — config files,
+   * missing keys. Default `true`: on a self-host the person reading is the
+   * operator and needs the diagnostic. A host whose authors never touch the
+   * server sets `false`, and the admin speaks to them as authors instead
+   * (hides forms that cannot work there rather than explaining why).
+   */
+  operatorNotes?: boolean;
+  /**
    * Where the host manages payouts and pricing, if it does so itself.
    *
    * A platform that is merchant of record has rules the package cannot know
@@ -135,6 +143,7 @@ export function makeAdminContext(
     aiEnabled: input.aiEnabled,
     paymentsEnabled: input.paymentsEnabled,
     emailEnabled: input.emailEnabled,
+    operatorNotes: input.operatorNotes,
     payoutSettingsHref: input.payoutSettingsHref,
     siteName: input.siteName,
     homeUrl: input.homeUrl ?? adminBase,

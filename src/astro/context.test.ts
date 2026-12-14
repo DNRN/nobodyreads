@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildAdminNav, buildCreateMenu, contentListHref, type AdminNavGroup } from "./context.js";
+import { buildAdminNav, buildCreateMenu, contentListHref, makeAdminContext, type AdminNavGroup } from "./context.js";
 import { POST_FORMATS } from "../content/formats.js";
 
 const base = { adminBase: "/admin" };
@@ -81,5 +81,14 @@ describe("buildCreateMenu", () => {
     expect(formatItems.map((i) => i.id)).toEqual(POST_FORMATS.map((f) => f.id));
     expect(new Set(formatItems.map((i) => i.href)).size).toBe(POST_FORMATS.length);
     expect(formatItems.find((i) => i.id === "audio")?.href).toBe("/admin/editor/new?format=audio");
+  });
+});
+
+describe("makeAdminContext", () => {
+  const input = { tenantId: "t", adminBase: "/admin/", siteBase: "/", loginHref: "/login" };
+
+  it("leaves operator notes on unless the host turns them off", () => {
+    expect(makeAdminContext(input).operatorNotes).toBeUndefined();
+    expect(makeAdminContext({ ...input, operatorNotes: false }).operatorNotes).toBe(false);
   });
 });

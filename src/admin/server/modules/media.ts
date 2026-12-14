@@ -43,7 +43,7 @@ export function createMediaRoutes(ctx: AdminModuleContext): Hono {
       return c.json(
         {
           error:
-            "Audio is uploaded from a post's settings (This post is an episode), where it is checked and timed.",
+            "Audio is uploaded in an audio episode (New post ▾ → Audio episode), where it is checked and timed.",
         },
         415
       );

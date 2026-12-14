@@ -231,6 +231,8 @@
   let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
   let toast = $state<{ message: string; type: "info" | "success" | "error" } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The "add the audio" toast, so it can leave once the problem is gone. */
+  let audioGateToast: typeof toast = null;
 
   function showToast(message: string, type: "info" | "success" | "error" = "info", duration = 2500) {
     toast = { message, type };
@@ -255,6 +257,8 @@
   const status = $derived.by(() => {
     if (saving) return { tone: "", text: "Saving…" };
     if (dirty) return { tone: "is-unsaved", text: "Unsaved changes" };
+    // Nothing is stored until the first save creates the row.
+    if (!currentId) return { tone: "", text: "Draft" };
     return {
       tone: published ? "is-live" : "is-saved",
       text: published ? "Published · saved" : "Draft · saved",
@@ -397,6 +401,24 @@
     if (editorReady) scheduleAutosave();
   });
 
+  // The gate's toast outlives its cause otherwise: switching to text or
+  // attaching the file resolves it, so it goes too.
+  $effect(() => {
+    if (format !== "audio" || audioMediaId || kind !== "post") {
+      if (audioGateToast && toast === audioGateToast) toast = null;
+      audioGateToast = null;
+    }
+  });
+
+  // The tab names what is being made: the server render only knew the format
+  // the editor opened with, and a first save turns "New …" into "Edit: …".
+  $effect(() => {
+    const what = kind === "home" ? "home page" : kind === "post" && format === "audio" ? "audio episode" : kind;
+    document.title = currentId
+      ? `Edit: ${(kind === "home" ? siteName : title) || "Untitled"} — Admin`
+      : `New ${what} — Admin`;
+  });
+
   /** Open the publish dialog — the only way a draft goes live. */
   function openPublish() {
     if (!isValid()) {
@@ -407,6 +429,7 @@
     // offering a publish that cannot succeed.
     if (kind === "post" && format === "audio" && !audioMediaId) {
       showToast("Add the episode's audio before publishing — or switch the post to text.", "error", 5000);
+      audioGateToast = toast;
       return;
     }
     notifyChoice = kind === "post" && emailEnabled && subscriberCount > 0 && !notifiedAt;

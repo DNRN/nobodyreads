@@ -28,8 +28,8 @@ if (kind === "home") {
 // satisfy the schema. Nothing renders it.
 const siteName = await resolveSiteName(db, ctx.tenantId, ctx.siteName);
 
-const kindLabel = kind === "home" ? "Home" : kind === "page" ? "Page" : "Post";
-const newWhat = format === "text" ? kindLabel : postFormat(format).createLabel.toLowerCase();
+// Same wording the editor keeps the tab at when the format changes.
+const newWhat = kind === "home" ? "home page" : format === "text" ? kind : postFormat(format).createLabel.toLowerCase();
 ---
 <AdminLayout
   title={`New ${newWhat} — Admin`}

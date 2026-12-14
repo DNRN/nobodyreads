@@ -11,6 +11,7 @@ import {
   findRedirectTarget,
 } from "../content/db.js";
 import { renderContent } from "../content/render.js";
+import { deriveExcerpt } from "../shared/excerpt.js";
 import { heroMetaLine } from "../content/templates.js";
 import { createMediaStorage } from "../media/storage.js";
 import { resolveMediaValue } from "../shared/site-settings.js";
@@ -224,7 +225,14 @@ export async function resolvePageView(
       navItems,
       activePageId: page.id,
       scripts: page.scripts,
-      description: page.seo?.metaDescription || page.excerpt,
+      // With no excerpt, the home page is described by the site's tagline and
+      // anything else by its opening. `page` is the redacted page, so a gated
+      // post summarises its teaser — text the reader already sees.
+      description:
+        page.seo?.metaDescription ||
+        page.excerpt ||
+        (target.kind === "home" && ctx.siteTagline) ||
+        deriveExcerpt(page.content),
       pathname: pagePath(page, ctx.urlPrefix),
       ogType: target.kind === "home" ? "website" : target.kind === "post" ? "article" : undefined,
       isHome: target.kind === "home",

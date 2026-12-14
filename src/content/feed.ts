@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "../db/index.js";
 import { DEFAULT_TENANT_ID } from "../shared/types.js";
-import { listFeedPosts } from "./db.js";
+import { listDerivedFeedExcerpts, listFeedPosts } from "./db.js";
 import { escapeHtml } from "../shared/http.js";
 import { resolveSiteUrl, resolveSiteName } from "../shared/site-url.js";
 
@@ -33,6 +33,8 @@ export function toRfc822(isoDate: string): string {
  * The feed is safe from paid-content leaks **structurally**, not by a check:
  * `listFeedPosts` projects `PageSummary`, which has no `content` field at all,
  * so there is no body here to leak. Do not "fix" this by loading full pages.
+ * The one body read — `listDerivedFeedExcerpts`, for public posts with no
+ * excerpt — filters to public rows in SQL and returns only a summary.
  *
  * The one thing gating adds is honesty: a gated item says so, rather than
  * looking like a full post whose text simply didn't come through. Phase 10's
@@ -50,6 +52,14 @@ export function createFeedRoutes(options: FeedOptions): Hono {
 
   app.get("/feed.xml", async (c) => {
     const posts = await listFeedPosts(db, tenantId);
+    // Public posts without an excerpt get a summary of their opening, so a
+    // feed reader shows more than a bare title. Gated posts keep their teaser
+    // note only — the query never reads their bodies.
+    const derived = await listDerivedFeedExcerpts(
+      db,
+      tenantId,
+      posts.filter((p) => !p.excerpt && p.accessTier === "public").map((p) => p.id),
+    );
 
     const channelUrl = `${siteUrl}${urlPrefix}`;
     const feedUrl = `${channelUrl}/feed.xml`;
@@ -59,7 +69,8 @@ export function createFeedRoutes(options: FeedOptions): Hono {
         const link = `${siteUrl}${urlPrefix}/posts/${p.slug}`;
         const teaserNote =
           p.accessTier !== "public" ? `\n\nRead the full post → ${link}` : "";
-        const descriptionText = `${p.excerpt}${teaserNote}`.trim();
+        const summary = p.excerpt || derived.get(p.id) || "";
+        const descriptionText = `${summary}${teaserNote}`.trim();
         const description = descriptionText
           ? `<description>${escapeHtml(descriptionText)}</description>`
           : "";

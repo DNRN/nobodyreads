@@ -145,7 +145,8 @@ export function buildStructuredData(options: LayoutOptions): string {
       "@context": "https://schema.org",
       "@type": "BlogPosting",
       headline: page.title,
-      description: seo?.metaDescription || page.excerpt,
+      // The same description the meta tags carry, derived fallback included.
+      description: seo?.metaDescription || options.description || page.excerpt,
       datePublished: page.date,
       url,
       mainEntityOfPage: { "@type": "WebPage", "@id": url },

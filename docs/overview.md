@@ -316,6 +316,7 @@ interface NobodyreadsAdminContext {
   loginHref: string;
   aiEnabled?: boolean;       // hides AI surfaces when no provider is configured
   paymentsEnabled?: boolean; // hides the Payments panel until money can be taken
+  operatorNotes?: boolean;   // false: no server-setup diagnostics (hosted authors)
 }
 ```
 
@@ -387,6 +388,12 @@ the same once-only claim.
 Hosts that hand the admin a per-request email config (rather than
 `config/email.config.json`) set `emailEnabled` on the admin context so the
 publish dialog and Community page report email correctly.
+
+`operatorNotes` (default `true`) says whether the person in the admin also runs
+the server. A self-host leaves it on and sees setup diagnostics (where email is
+configured, a missing key-encryption secret). A host whose authors never touch
+the server sets it to `false`: the admin then speaks to authors, hiding forms
+that cannot work on that host instead of explaining its configuration.
 
 ---
 

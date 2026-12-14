@@ -162,6 +162,54 @@ describe("resolvePageView", () => {
     expect(post.layout.pathname).toBe("/posts/a-post");
   });
 
+  describe("meta description", () => {
+    async function seedPost(id: string, extra: Partial<Page>) {
+      await upsertPage(
+        t.db,
+        {
+          id,
+          slug: id,
+          title: id,
+          content: "",
+          excerpt: "",
+          tags: [],
+          date: "2026-08-03",
+          published: true,
+          kind: "post",
+          ...extra,
+        } as Page,
+        TENANT,
+      );
+    }
+    const describeOf = async (slug: string) =>
+      (await resolvePageView(t.db, context(), reader, { kind: "post", slug }, null)).layout.description;
+
+    it("uses the author's excerpt when there is one", async () => {
+      expect(await describeOf("a-post")).toBe("About a thing.");
+    });
+
+    it("summarises the opening of a post with no excerpt", async () => {
+      await seedPost("bare", { content: "# Heading\n\nThe **first** line, with [a link](https://x.example)." });
+      expect(await describeOf("bare")).toBe("Heading The first line, with a link.");
+    });
+
+    it("summarises only the teaser of a gated post", async () => {
+      await seedPost("paid", {
+        content: "Free opening.\n\n<!--paywall-->\n\nPaid secret.",
+        accessTier: "paid",
+        priceAmount: 300,
+      });
+      const description = await describeOf("paid");
+      expect(description).toBe("Free opening.");
+      expect(description).not.toContain("secret");
+    });
+
+    it("describes the home page by the site's tagline", async () => {
+      const home = await resolvePageView(t.db, context(), reader, { kind: "home" }, null);
+      expect(home.layout.description).toBe("Notes from a shed");
+    });
+  });
+
   it("reports a missing page as a 404 view rather than throwing", async () => {
     const view = await resolvePageView(
       t.db,

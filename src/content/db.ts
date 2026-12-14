@@ -4,6 +4,7 @@ import { media } from "../media/schema.js";
 import { getRawClient } from "../shared/db.js";
 import { validateCustomQuery } from "./custom-view-sql.js";
 import { formatFromContentType, postFormat } from "./formats.js";
+import { deriveExcerpt } from "../shared/excerpt.js";
 import type { Database } from "../db/index.js";
 import type {
   Page,
@@ -247,6 +248,39 @@ export async function listFeedPosts(db: Database, tenantId: string): Promise<Pag
     .orderBy(desc(page.date))
     .limit(50);
   return rows.map(toPageSummary);
+}
+
+/**
+ * A derived summary for each **public** post among `ids` that has no excerpt
+ * of its own, for the RSS feed. Keyed by page id.
+ *
+ * The public-only filter is in the query, not left to the caller: a gated
+ * post's body is never read here, so the feed's "nothing paid can leak"
+ * guarantee (see `createFeedRoutes`) still holds structurally. Only the
+ * derived plain text leaves this function, never the body.
+ */
+export async function listDerivedFeedExcerpts(
+  db: Database,
+  tenantId: string,
+  ids: string[],
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ pageId: page.pageId, content: page.content })
+    .from(page)
+    .where(and(
+      inArray(page.pageId, ids),
+      eq(page.tenantId, tenantId),
+      eq(page.published, true),
+      eq(page.accessTier, "public"),
+      eq(page.excerpt, ""),
+    ));
+  const out = new Map<string, string>();
+  for (const row of rows) {
+    const summary = deriveExcerpt(row.content ?? "");
+    if (summary) out.set(row.pageId, summary);
+  }
+  return out;
 }
 
 /**

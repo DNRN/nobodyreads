@@ -302,6 +302,11 @@ seo:
       answer: "A plot engine."
 ```
 
+Without `metaDescription`, the description (and `og:description`, and the RSS
+item's `<description>`) is the post's `excerpt`; without an excerpt, a plain-text
+summary of the post's opening. A gated post is summarised from its public
+teaser only, and the feed never summarises a gated post at all.
+
 ## Docker
 
 ```bash

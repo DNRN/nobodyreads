@@ -26,6 +26,8 @@ import { createMediaStorage } from "nobodyreads/storage";
 
 const ctx = requireAdminContext(Astro.locals);
 const emailEnabled = ctx.emailEnabled ?? isEmailEnabled();
+// Server setup notes are for the operator; see `operatorNotes`.
+const operatorNotes = ctx.operatorNotes !== false;
 
 const db = await initDb();
 const storage = createMediaStorage();
@@ -159,8 +161,8 @@ const podcastValue: Record<string, string> = {
               </>
             ) : (
               <>
-                Your podcast feed appears at <code>{podcastFeedUrl}</code> once a public episode is
-                published — mark a post "This post is an episode" in its settings.
+                Your podcast feed appears at <code>{podcastFeedUrl}</code> once you publish a public
+                audio episode (New post ▾ → Audio episode).
               </>
             )}
           </p>
@@ -226,8 +228,16 @@ const podcastValue: Record<string, string> = {
           ></span>
         </div>
         <p class="hint">
-          Configured by the operator in <code>config/email.config.json</code>. Subscriber numbers
-          live under <a href={`${ctx.adminBase}/community`}>Community</a>.
+          {operatorNotes ? (
+            <>Configured by the operator in <code>config/email.config.json</code>.</>
+          ) : (
+            emailEnabled ? (
+              <>New posts can be emailed to your subscribers.</>
+            ) : (
+              <>Email to subscribers isn't available here yet.</>
+            )
+          )}
+          {" "}See who has subscribed under <a href={`${ctx.adminBase}/community`}>Subscribers</a>.
         </p>
       </section>
 
@@ -268,11 +278,16 @@ const podcastValue: Record<string, string> = {
         <section class="nbr-settings-section">
           <span class="nr-eyebrow">AI provider</span>
           <div class="nbr-settings-card">
-            <p class="hint" style="margin-top:0">
-              By default your plot uses the free built-in model. Bring your own provider and key to
+            <p id="ai-provider-intro" class="hint" style="margin-top:0">
+              By default your site uses the free built-in model. Bring your own provider and key to
               use your own quota instead. Your key is encrypted and never shown again.
             </p>
-            <form id="ai-provider-form" data-admin-base={ctx.adminBase} class="nbr-token-form">
+            <form
+              id="ai-provider-form"
+              data-admin-base={ctx.adminBase}
+              data-operator-notes={operatorNotes ? "on" : "off"}
+              class="nbr-token-form"
+            >
               <div class="nbr-control">
                 <label class="nr-eyebrow" for="ai-provider">Provider</label>
                 <select id="ai-provider" name="provider">
@@ -322,6 +337,7 @@ const podcastValue: Record<string, string> = {
     const modelEl = document.getElementById("ai-model") as HTMLInputElement;
     const baseUrlEl = document.getElementById("ai-base-url") as HTMLInputElement;
     const keyEl = document.getElementById("ai-api-key") as HTMLInputElement;
+    const intro = document.getElementById("ai-provider-intro")!;
 
     async function load() {
       try {
@@ -331,8 +347,17 @@ const podcastValue: Record<string, string> = {
         if (s.provider) providerEl.value = s.provider;
         modelEl.value = s.model ?? "";
         baseUrlEl.value = s.baseURL ?? "";
-        if (!s.encryptionAvailable) {
-          keyStatus.textContent = "Key storage is disabled on this host (no encryption key configured).";
+        const operatorNotes = form!.dataset.operatorNotes !== "off";
+        if (!s.encryptionAvailable && !operatorNotes && !s.provider && s.platformDefault) {
+          // Keys cannot be stored here and the author cannot change that, so
+          // the form has nothing to offer them: say which model is in use.
+          // A provider already stored keeps the form, so it can be cleared.
+          form!.hidden = true;
+          intro.textContent = "Using the free built-in model.";
+        } else if (!s.encryptionAvailable) {
+          keyStatus.textContent = operatorNotes
+            ? "Key storage is disabled on this host (no encryption key configured)."
+            : "API keys can't be stored here.";
           keyEl.disabled = true;
         } else if (s.hasKey) {
           keyStatus.textContent = "A key is stored. Leave blank to keep it.";

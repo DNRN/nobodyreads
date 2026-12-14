@@ -35,10 +35,26 @@ export async function request<T = unknown>(
   return { ok: res.ok, status: res.status, body };
 }
 
-/** Build a login URL that returns the visitor to the current page. */
-export function loginUrl(loginHref: string): string {
+/**
+ * Build a login URL that returns the visitor to the current page.
+ *
+ * A login on this origin gets a path back. A login on another origin (a host
+ * that signs people in centrally) gets the full URL — a bare path would land
+ * them on the login origin's own page of that name. The login side must still
+ * validate `next` against the origins it trusts.
+ */
+export function loginUrl(
+  loginHref: string,
+  here: Pick<Location, "href" | "origin" | "pathname"> = location,
+): string {
+  let crossOrigin = false;
+  try {
+    crossOrigin = new URL(loginHref, here.href).origin !== here.origin;
+  } catch {
+    /* unparseable: treat as local, as before */
+  }
   const sep = loginHref.indexOf("?") >= 0 ? "&" : "?";
-  return loginHref + sep + "next=" + encodeURIComponent(location.pathname);
+  return loginHref + sep + "next=" + encodeURIComponent(crossOrigin ? here.href : here.pathname);
 }
 
 /**

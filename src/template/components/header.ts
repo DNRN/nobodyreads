@@ -7,8 +7,9 @@ const BASE_CSS = `.site-header {
 
 .nav-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1.5rem;
+  gap: 0.75rem 1.5rem;
   position: relative;
 }
 

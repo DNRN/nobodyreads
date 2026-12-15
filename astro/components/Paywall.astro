@@ -17,6 +17,7 @@
  * navigation, which is the only thing that works for an off-site redirect.
  */
 import type { AccessDecision } from "../../src/payments/types.js";
+import type { CommunityVocabulary } from "../../src/content/types.js";
 
 interface Props {
   decision: Extract<AccessDecision, { visibility: "teaser" }>;
@@ -35,6 +36,8 @@ interface Props {
    * engine; a host that brands its spaces differently passes its own noun.
    */
   spaceNoun?: string;
+  /** Reader-facing join and access-tier labels supplied by the host. */
+  communityVocabulary?: CommunityVocabulary;
 }
 
 const {
@@ -45,6 +48,7 @@ const {
   signedIn = true,
   siteName,
   spaceNoun = "blog",
+  communityVocabulary,
 } = Astro.props;
 
 function formatAmount(minorUnits: number, currency: string): string {
@@ -64,10 +68,15 @@ const single =
 const checkoutAction = `${apiBase}/payments/checkout`;
 
 const author = siteName?.trim() || `This ${spaceNoun}`;
-const eyebrow = isMembersOnly ? "Members only" : "Supporters only";
+// `||`, as in the community widget: an empty host label falls back too.
+const membersLabel = communityVocabulary?.membersLabel || "Members";
+const supportersLabel = communityVocabulary?.supportersLabel || "Supporters";
+const joinLabel = communityVocabulary?.joinLabel || "Join";
+const joinSiteLabel = communityVocabulary?.joinSiteLabel || `Join this ${spaceNoun}`;
+const eyebrow = isMembersOnly ? `${membersLabel} only` : `${supportersLabel} only`;
 const lede = isMembersOnly
-  ? `Join this ${spaceNoun} to read the whole thing. It's free.`
-  : `${author} writes some posts for supporters. Back this ${spaceNoun} to read the whole thing — and everything else behind the same tier.`;
+  ? `${joinSiteLabel} to read the whole thing. It's free.`
+  : `${author} writes some posts for ${supportersLabel.toLowerCase()}. Back this ${spaceNoun} to read the whole thing — and everything else behind the same tier.`;
 
 const hasOffer = Boolean(tier || single);
 
@@ -86,7 +95,7 @@ const returnTo = Astro.url.pathname + Astro.url.search;
 
   <div class="nb-paywall__actions">
     {isMembersOnly ? (
-      <a class="site-button" href={loginHref ?? "#"}>Join</a>
+      <a class="site-button" href={loginHref ?? "#"}>{joinLabel}</a>
     ) : !signedIn ? (
       <a class="site-button" href={loginHref ?? "#"}>Sign in to support</a>
     ) : (

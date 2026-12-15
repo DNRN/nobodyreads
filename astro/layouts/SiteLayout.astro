@@ -187,9 +187,19 @@ const authLinksBlock = menuItems.length
 // calls /preview/api and does nothing.
 const communityApiBase = options.apiBase ?? `${options.urlPrefix || ""}/api`;
 const communityLoginHref = options.loginHref ?? `${options.urlPrefix || ""}/login`;
-const communityBlock = showCommunity
-  ? `<div class="nb-community nb-community--topbar" data-community data-join-only data-api-base="${escapeHtml(communityApiBase)}" data-login-href="${escapeHtml(communityLoginHref)}"></div>`
+const communityVocabulary = options.communityVocabulary;
+// `target="_top"` is a no-op on a top-level page and keeps the Design editor's
+// preview iframe from loading the admin inside itself.
+const ownerEditBlock = options.ownerEditHref
+  ? `<a href="${escapeHtml(options.ownerEditHref)}" target="_top">Edit this page</a><span aria-hidden="true">·</span>`
   : "";
+// Ownership is resolved on the server, so an owner never sees a disabled Join
+// button while the community API is fetched. A missing page still gets Dashboard.
+const communityBlock = options.ownerDashboardHref
+  ? `<div class="nav-auth nb-owner-bar" role="group" aria-label="Owner actions">${ownerEditBlock}<a href="${escapeHtml(options.ownerDashboardHref)}" target="_top">Dashboard</a></div>`
+  : showCommunity
+    ? `<div class="nb-community nb-community--topbar" data-community data-join-only data-api-base="${escapeHtml(communityApiBase)}" data-login-href="${escapeHtml(communityLoginHref)}" data-join-label="${escapeHtml(communityVocabulary?.joinLabel ?? "Join")}" data-joined-label="${escapeHtml(communityVocabulary?.joinedLabel ?? "Joined")}" data-join-site-label="${escapeHtml(communityVocabulary?.joinSiteLabel ?? "Join this space")}"></div>`
+    : "";
 const navToggle = menuItems.length
   ? `<button class="nav-toggle" type="button" data-nav-toggle aria-label="Account menu" aria-haspopup="true" aria-controls="site-menu" aria-expanded="false">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>

@@ -29,6 +29,9 @@
     pageHint: string;
     /** Host's lowercase singular noun for the site. */
     siteNoun?: string;
+    /** Host's labels for the free and paid access tiers. */
+    membersLabel?: string;
+    supportersLabel?: string;
     /**
      * The resolved site name. The home page's title mirrors it rather than
      * being separately editable — see the title field below.
@@ -52,6 +55,8 @@
     formats = [],
     pageHint,
     siteNoun = "site",
+    membersLabel = "Members",
+    supportersLabel = "Supporters",
     siteName = "",
     siteBase = "/",
     subscriberCount = 0,
@@ -1233,16 +1238,16 @@
               <label class="nbr-choice">
                 <input type="radio" name="access_tier" value="members" bind:group={accessTier} />
                 <span class="nbr-choice-body">
-                  <span class="nbr-choice-title">Members</span>
+                  <span class="nbr-choice-title">{membersLabel}</span>
                   <span class="nbr-choice-desc">
-                    Anyone who has joined your plot, free or paying. Everyone else sees a teaser.
+                    Anyone who follows your {siteNoun}, free or paying. Everyone else sees a teaser.
                   </span>
                 </span>
               </label>
               <label class="nbr-choice">
                 <input type="radio" name="access_tier" value="paid" bind:group={accessTier} />
                 <span class="nbr-choice-body">
-                  <span class="nbr-choice-title">Supporters</span>
+                  <span class="nbr-choice-title">{supportersLabel}</span>
                   <span class="nbr-choice-desc">
                     Paying readers only. Everyone else sees a teaser and a way to pay.
                   </span>
@@ -1547,6 +1552,8 @@
     postHint={currentFormatHint}
     {pageHint}
     {siteNoun}
+    {membersLabel}
+    {supportersLabel}
     {title}
     url={publicUrl}
     {subscriberCount}

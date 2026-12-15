@@ -5,6 +5,10 @@ import { PAGE_CREATE_HINT, POST_FORMATS } from "../content/formats.js";
 export interface AdminVocabulary {
   /** Lowercase singular noun for the hosted site, e.g. "site". */
   siteNoun: string;
+  /** Label for the free access tier. Defaults to "Members". */
+  membersLabel?: string;
+  /** Label for the paid access tier. Defaults to "Supporters". */
+  supportersLabel?: string;
 }
 
 /**
@@ -73,6 +77,10 @@ export interface NobodyreadsAdminContext {
    * hosts pass the tenant's display name.
    */
   siteName?: string;
+  /** Absolute public origin. Enables the host-branded header and Copy link. */
+  siteUrl?: string;
+  /** Host-supplied definition shown on the dashboard until the first published post. */
+  dashboardIntro?: string;
   /** Host vocabulary for creator-facing copy. Defaults to `{ siteNoun: "site" }`. */
   vocabulary?: AdminVocabulary;
   /**
@@ -154,6 +162,8 @@ export function makeAdminContext(
     operatorNotes: input.operatorNotes,
     payoutSettingsHref: input.payoutSettingsHref,
     siteName: input.siteName,
+    siteUrl: input.siteUrl,
+    dashboardIntro: input.dashboardIntro,
     vocabulary: input.vocabulary,
     homeUrl: input.homeUrl ?? adminBase,
     hostNav: input.hostNav,

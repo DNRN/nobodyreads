@@ -8,4 +8,5 @@ export {
   makeAdminContext,
   ADMIN_CONTEXT_LOCALS_KEY,
   type NobodyreadsAdminContext,
+  type AdminVocabulary,
 } from "./context.js";

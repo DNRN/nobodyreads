@@ -99,6 +99,12 @@ export async function resolvePageView(
   template: SiteTemplateDefinition | null,
   response?: Response,
 ): Promise<PageView> {
+  // Owner actions change public-page HTML by viewer. Neither an owner's nor a
+  // reader's variant may be stored by a shared cache and replayed to the other.
+  if (response && ctx.ownerActions) {
+    response.headers.set("Cache-Control", "private, no-store");
+  }
+
   const [rawPage, navItems] = await Promise.all([
     target.kind === "home"
       ? getPageByKind(db, "home", ctx.tenantId)
@@ -107,6 +113,10 @@ export async function resolvePageView(
   ]);
 
   const menu = ctx.buildMenu(viewer);
+  // Owner actions follow the same eyes as the paywall: "Preview as Reader /
+  // Subscriber" (`previewAs=public|member`) shows the reader's header instead.
+  const asOwner =
+    viewer.isOwner && (viewer.previewAs === null || viewer.previewAs === "owner");
 
   if (!rawPage) {
     // Only a miss pays for this lookup; the home page never moves.
@@ -135,6 +145,8 @@ export async function resolvePageView(
         brandHref: ctx.brandHref,
         loginHref: ctx.loginHref,
         apiBase: ctx.apiBase,
+        communityVocabulary: ctx.communityVocabulary,
+        ownerDashboardHref: asOwner ? ctx.ownerActions?.dashboardHref : undefined,
         siteName: ctx.siteName,
         siteTagline: ctx.siteTagline,
         avatarColor: ctx.avatarColor,
@@ -245,6 +257,9 @@ export async function resolvePageView(
       brandHref: ctx.brandHref,
       loginHref: ctx.loginHref,
       apiBase: ctx.apiBase,
+      communityVocabulary: ctx.communityVocabulary,
+      ownerDashboardHref: asOwner ? ctx.ownerActions?.dashboardHref : undefined,
+      ownerEditHref: asOwner ? ctx.ownerActions?.editHref(page) : undefined,
       siteName: ctx.siteName,
       siteTagline: ctx.siteTagline,
       heroEyebrow: ctx.heroEyebrow,

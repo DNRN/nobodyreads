@@ -7,6 +7,9 @@ import { initDb, getActivePaidTier, listAllPages } from "nobodyreads";
 // the host middleware's job, and a single-tenant host and a multi-tenant one
 // authenticate completely differently. This page only reads from the context.
 const ctx = requireAdminContext(Astro.locals);
+const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
+const membersLabel = ctx.vocabulary?.membersLabel ?? "Members";
+const supportersLabel = ctx.vocabulary?.supportersLabel ?? "Supporters";
 
 const db = await initDb();
 const [tier, pages] = await Promise.all([
@@ -46,7 +49,7 @@ const payoutHref = ctx.payoutSettingsHref;
         <h2>Payments</h2>
       </div>
       <p class="hint">
-        What your plot sells. Set one price, then mark posts as supporters-only
+        What your {siteNoun} sells. Set one price, then mark posts as {supportersLabel.toLowerCase()}-only
         in the editor.
       </p>
 
@@ -132,17 +135,17 @@ const payoutHref = ctx.payoutSettingsHref;
         {gated.length === 0 ? (
           <p class="hint">
             Nothing is gated yet. Open a post in the editor and set
-            <em>Who can read this</em>.
+            <em>Who can read it</em>.
           </p>
         ) : (
           <>
             <div class="env-status">
               <div class="env-row">
-                <span class="env-label">Supporters-only posts</span>
+                <span class="env-label">{supportersLabel}-only posts</span>
                 <span class="env-value">{paidPosts.length}</span>
               </div>
               <div class="env-row">
-                <span class="env-label">Members-only posts</span>
+                <span class="env-label">{membersLabel}-only posts</span>
                 <span class="env-value">{memberPosts.length}</span>
               </div>
             </div>
@@ -155,7 +158,7 @@ const payoutHref = ctx.payoutSettingsHref;
                 {gated.map((p) => (
                   <tr>
                     <td><a href={`${ctx.editorBase}/${p.id}`}>{p.title}</a></td>
-                    <td>{p.accessTier === "paid" ? "Supporters" : "Members"}</td>
+                    <td>{p.accessTier === "paid" ? supportersLabel : membersLabel}</td>
                     <td>{money(p.priceAmount, tier?.currency)}</td>
                   </tr>
                 ))}

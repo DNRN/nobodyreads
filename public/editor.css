@@ -220,9 +220,11 @@
 
 .nr-admin-site-address {
 	margin-top: 4px;
+	overflow: hidden;
 	color: var(--nr-muted);
 	font-family: var(--nr-font-mono);
 	font-size: 11.5px;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 

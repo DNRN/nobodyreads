@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { buildAdminNav, buildCreateMenu, contentListHref, makeAdminContext, type AdminNavGroup } from "./context.js";
+import {
+  buildAdminNav,
+  buildCreateMenu,
+  buildStartCards,
+  contentListHref,
+  makeAdminContext,
+  type AdminNavGroup,
+} from "./context.js";
 import { POST_FORMATS } from "../content/formats.js";
 
 const base = { adminBase: "/admin" };
@@ -106,6 +113,36 @@ describe("buildCreateMenu", () => {
         "Turn an existing plot or document into drafts",
       ]
     `);
+  });
+});
+
+describe("buildStartCards", () => {
+  it("offers one linked card per post format, each to the editor the create menu uses", () => {
+    const cards = buildStartCards({ editorBase: "/admin/editor", vocabulary: { siteNoun: "plot" } });
+    const menu = buildCreateMenu({ adminBase: "/admin", editorBase: "/admin/editor" });
+
+    expect(cards.map((c) => [c.label, c.href])).toEqual([
+      ["Write", "/admin/editor/new"],
+      ["Record", "/admin/editor/new?format=audio"],
+    ]);
+    for (const card of cards) {
+      expect(card.href).toBe(menu.items.find((i) => i.id === card.id)?.href);
+    }
+    expect(cards[1].hint).toBe("Recording first. On your plot, by email, in podcast apps.");
+  });
+
+  it("adds the host's upcoming formats as unlinked notes, and drops one the engine already has", () => {
+    const cards = buildStartCards({
+      editorBase: "/admin/editor",
+      upcomingFormats: [
+        { id: "audio", label: "Audio", hint: "Announced before it shipped." },
+        { id: "video", label: "Video", hint: "On your plot, by email, in feed apps." },
+      ],
+    });
+
+    expect(cards.map((c) => c.id)).toEqual(["text", "audio", "video"]);
+    expect(cards.find((c) => c.id === "audio")?.label).toBe("Record");
+    expect(cards.at(-1)).toEqual({ id: "video", label: "Video", hint: "On your plot, by email, in feed apps." });
   });
 });
 

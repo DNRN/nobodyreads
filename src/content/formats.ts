@@ -12,6 +12,8 @@ export interface PostFormatSpec {
   label: string;
   /** Entry in the "New post" menu. */
   createLabel: string;
+  /** Title of its card on the first-run dashboard: "Write", "Record". */
+  startLabel: string;
   /** One line under `createLabel` on what this makes and where it goes. */
   createHint: (siteNoun?: string) => string;
   /** Stored `content_type`; NULL is text. */
@@ -27,6 +29,7 @@ export const POST_FORMATS: readonly PostFormatSpec[] = [
     id: "text",
     label: "Text",
     createLabel: "Text post",
+    startLabel: "Write",
     createHint: (siteNoun = "site") => `Dated. On your ${siteNoun}, by email, in feed apps.`,
     contentType: null,
     noun: "post",
@@ -36,6 +39,7 @@ export const POST_FORMATS: readonly PostFormatSpec[] = [
     id: "audio",
     label: "Audio",
     createLabel: "Audio episode",
+    startLabel: "Record",
     createHint: (siteNoun = "site") => `Recording first. On your ${siteNoun}, by email, in podcast apps.`,
     contentType: "audio",
     noun: "episode",

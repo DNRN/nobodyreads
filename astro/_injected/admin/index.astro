@@ -1,6 +1,6 @@
 ---
 import AdminLayout from "../../layouts/AdminLayout.astro";
-import { requireAdminContext } from "nobodyreads/astro/context";
+import { buildStartCards, requireAdminContext } from "nobodyreads/astro/context";
 import { initDb, listAllPages, countPendingFlags, countSubscribers } from "nobodyreads";
 
 const ctx = requireAdminContext(Astro.locals);
@@ -43,7 +43,11 @@ const substat = `${plural(publishedPosts, "post")} out in the world · ${plural(
 // (the editor stamps `updated` on every edit).
 const homePersonalized = !!homePage?.updated;
 const latestDraft = recent.find((p) => !p.published);
+// Until something is published, the ways to start stand in for the publish
+// step (ADR 0007): one card per post format, then the host's "soon" notes.
+const startCards = publishedPosts === 0 ? buildStartCards(ctx) : [];
 const checklist: {
+  id: "home" | "publish" | "share";
   done: boolean;
   label: string;
   sub: string;
@@ -53,6 +57,7 @@ const checklist: {
   copyUrl?: string;
 }[] = [
   {
+    id: "home",
     done: homePersonalized,
     label: "Make the home page yours",
     sub: "It's the first thing a reader sees.",
@@ -60,6 +65,7 @@ const checklist: {
     href: homePage ? `${ctx.editorBase}/${homePage.id}` : `${ctx.editorBase}/new?kind=home`,
   },
   {
+    id: "publish",
     done: publishedPosts > 0,
     label: "Publish your first post",
     sub: `Publishing puts it on your ${siteNoun} — and, if you choose, in your subscribers' inboxes.`,
@@ -67,6 +73,7 @@ const checklist: {
     href: latestDraft ? `${ctx.editorBase}/${latestDraft.id}` : `${ctx.editorBase}/new`,
   },
   {
+    id: "share",
     done: subscribers.verified > 0,
     label: `Share your ${siteNoun}`,
     sub: "Anyone who subscribes gets every new post by email.",
@@ -74,10 +81,11 @@ const checklist: {
     copyUrl: ctx.siteBase,
   },
 ];
-const setupTotal = checklist.length;
-const setupDone = checklist.filter((c) => c.done).length;
+const steps = startCards.length > 0 ? checklist.filter((c) => c.id !== "publish") : checklist;
+const setupTotal = steps.length;
+const setupDone = steps.filter((c) => c.done).length;
 const setupComplete = setupDone >= setupTotal;
-const nextStep = checklist.find((c) => !c.done);
+const nextStep = steps.find((c) => !c.done);
 const setupPct = Math.round((setupDone / setupTotal) * 100);
 
 const stats = [
@@ -101,6 +109,27 @@ const stats = [
         </div>
       ))}
     </div>
+
+    {startCards.length > 0 && (
+      <section class="start-cards" aria-label="Make your first post">
+        <div class="section-label">Make your first post</div>
+        <div class="start-card-grid">
+          {startCards.map((card) =>
+            card.href ? (
+              <a class="start-card" href={card.href}>
+                <span class="start-card-label">{card.label}</span>
+                <span class="start-card-hint">{card.hint}</span>
+              </a>
+            ) : (
+              <div class="start-card is-soon">
+                <span class="start-card-label">{card.label} <span class="start-card-soon">· soon</span></span>
+                <span class="start-card-hint">{card.hint}</span>
+              </div>
+            )
+          )}
+        </div>
+      </section>
+    )}
 
     {pendingFlags > 0 && (
       <a href={`${ctx.adminBase}/moderation`} class="setup-card" style="display:block; text-decoration:none">
@@ -136,7 +165,7 @@ const stats = [
           <div class="setup-progress-fill" style={`width:${setupPct}%`}></div>
         </div>
         <ol class="setup-steps">
-          {checklist.map((step) => (
+          {steps.map((step) => (
             <li class:list={["setup-step", { "is-done": step.done }]}>
               <span class="setup-step-mark" aria-hidden="true">{step.done ? "✓" : ""}</span>
               <div class="setup-card-body">

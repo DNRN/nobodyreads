@@ -2940,6 +2940,59 @@
 	margin-bottom: 12px;
 }
 
+/* First-run ways to start (ADR 0007): one card per post format, then the
+   host's upcoming formats as non-interactive "soon" notes. */
+.nr-admin .start-cards {
+	margin-bottom: 30px;
+}
+
+.nr-admin .start-card-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 12px;
+}
+
+.nr-admin .start-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	background: var(--nr-card);
+	border: 1px solid var(--nr-border);
+	border-radius: 16px;
+	padding: 16px 18px;
+	box-shadow: 0 8px 24px -18px var(--nr-shadow);
+	color: var(--nr-text);
+	text-decoration: none;
+	transition: border-color 0.15s;
+}
+
+.nr-admin a.start-card:hover,
+.nr-admin a.start-card:focus-visible {
+	border-color: var(--nr-accent);
+	text-decoration: none;
+}
+
+.nr-admin .start-card.is-soon {
+	border-style: dashed;
+	box-shadow: none;
+	background: transparent;
+}
+
+.nr-admin .start-card-label {
+	font-size: 16px;
+	font-weight: 700;
+}
+
+.nr-admin .start-card-soon {
+	font-weight: 600;
+	color: var(--nr-muted);
+}
+
+.nr-admin .start-card-hint {
+	font-size: 13px;
+	color: var(--nr-muted);
+}
+
 /* "Pick up where you left off" card. */
 .nr-admin .resume-card {
 	display: flex;

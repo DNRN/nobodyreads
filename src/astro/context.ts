@@ -81,6 +81,12 @@ export interface NobodyreadsAdminContext {
   siteUrl?: string;
   /** Host-supplied definition shown on the dashboard until the first published post. */
   dashboardIntro?: string;
+  /**
+   * Formats the host has announced but the engine does not have yet. They show
+   * as "soon" notes after the first-run cards, and drop out once a format with
+   * the same id joins `POST_FORMATS` (ADR 0007).
+   */
+  upcomingFormats?: AdminUpcomingFormat[];
   /** Host vocabulary for creator-facing copy. Defaults to `{ siteNoun: "site" }`. */
   vocabulary?: AdminVocabulary;
   /**
@@ -164,6 +170,7 @@ export function makeAdminContext(
     siteName: input.siteName,
     siteUrl: input.siteUrl,
     dashboardIntro: input.dashboardIntro,
+    upcomingFormats: input.upcomingFormats,
     vocabulary: input.vocabulary,
     homeUrl: input.homeUrl ?? adminBase,
     hostNav: input.hostNav,
@@ -318,7 +325,7 @@ export function buildCreateMenu(
     id: f.id,
     label: f.createLabel,
     hint: f.createHint(siteNoun),
-    href: f.id === "text" ? `${ctx.editorBase}/new` : `${ctx.editorBase}/new?format=${f.id}`,
+    href: formatCreateHref(ctx.editorBase, f.id),
   }));
   return {
     primary: formats[0],
@@ -339,6 +346,54 @@ export function buildCreateMenu(
       },
     ],
   };
+}
+
+/** Where starting a post of this format goes; text is the editor's default. */
+function formatCreateHref(editorBase: string, id: string): string {
+  return id === "text" ? `${editorBase}/new` : `${editorBase}/new?format=${id}`;
+}
+
+// --- First-run cards ------------------------------------------------------
+
+/** A post format the host has announced but the engine does not have yet. */
+export interface AdminUpcomingFormat {
+  /** The id the format will have in `POST_FORMATS`, e.g. "video". */
+  id: string;
+  /** Card title, e.g. "Video". */
+  label: string;
+  /** One line on where it will go. */
+  hint: string;
+}
+
+export interface AdminStartCard {
+  id: string;
+  label: string;
+  /** One line on where it goes. */
+  hint: string;
+  /** Absent on an upcoming format: it renders as a "soon" note, never a link. */
+  href?: string;
+}
+
+/**
+ * The dashboard's ways to start before anything is published (ADR 0007): one
+ * card per post format, then the host's upcoming formats the engine lacks.
+ */
+export function buildStartCards(
+  ctx: Pick<NobodyreadsAdminContext, "editorBase" | "vocabulary" | "upcomingFormats">
+): AdminStartCard[] {
+  const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
+  const known = new Set<string>(POST_FORMATS.map((f) => f.id));
+  return [
+    ...POST_FORMATS.map((f) => ({
+      id: f.id,
+      label: f.startLabel,
+      hint: f.createHint(siteNoun),
+      href: formatCreateHref(ctx.editorBase, f.id),
+    })),
+    ...(ctx.upcomingFormats ?? [])
+      .filter((format) => !known.has(format.id))
+      .map(({ id, label, hint }) => ({ id, label, hint })),
+  ];
 }
 
 // --- Site context ---------------------------------------------------------

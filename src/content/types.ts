@@ -225,11 +225,16 @@ export interface MenuItem {
   variant?: "default" | "danger";
 }
 
-/** Reader-facing labels for the community widget. Defaults preserve Join/Joined. */
+/** Reader-facing labels for the community widget and paywall. Defaults preserve Join/Joined/Members/Supporters. */
 export interface CommunityVocabulary {
   joinLabel: string;
   joinedLabel: string;
+  /** Full call to action, e.g. "Join this space". Also opens the members-only paywall's "… to read the whole thing." sentence. */
   joinSiteLabel: string;
+  /** Free access-tier label on the members-only paywall. Defaults to "Members". */
+  membersLabel?: string;
+  /** Paid access-tier label on the supporters-only paywall. Defaults to "Supporters". */
+  supportersLabel?: string;
 }
 
 /** Options passed to a layout function when rendering a page. */

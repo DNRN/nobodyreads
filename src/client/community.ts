@@ -17,6 +17,9 @@ async function init(root: HTMLElement): Promise<void> {
   const likesOnly = root.hasAttribute("data-likes-only");
   const joinOnly = root.hasAttribute("data-join-only");
   const compact = root.classList.contains("nb-community--topbar");
+  const joinLabel = root.getAttribute("data-join-label") || "Join";
+  const joinedLabel = root.getAttribute("data-joined-label") || "Joined";
+  const joinSiteLabel = root.getAttribute("data-join-site-label") || "Join this space";
 
   const membership = await request<MembershipState>(apiBase + "/membership");
   if (!membership.ok || !membership.body) return;
@@ -46,10 +49,10 @@ async function init(root: HTMLElement): Promise<void> {
   function render(): void {
     if (joinBtn) {
       joinBtn.textContent = state.joined
-        ? "Joined ✓"
+        ? `${joinedLabel} ✓`
         : compact
-          ? "Join"
-          : "Join this space";
+          ? joinLabel
+          : joinSiteLabel;
       joinBtn.classList.toggle("joined", !!state.joined);
       joinBtn.disabled = !!state.isOwner;
       joinBtn.title = state.isOwner

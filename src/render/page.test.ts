@@ -8,7 +8,7 @@ vi.mock("../shared/db.js", () => ({
 }));
 
 import { resolvePageView } from "./page.js";
-import type { SiteContext, Viewer } from "./context.js";
+import { previewSurface, type SiteContext, type Viewer } from "./context.js";
 import { upsertPage, upsertContentView, insertMedia, deleteMediaRecord, recordRedirect, getPageById } from "../content/db.js";
 import { DEFAULT_TEMPLATE } from "../template/defaults.js";
 
@@ -131,6 +131,75 @@ describe("resolvePageView", () => {
     expect(view.layout.siteUrl).toBe("https://alice.example.com");
     expect(view.layout.menuHeader).toBe("@alice");
     expect(view.layout.menuItems).toHaveLength(1);
+  });
+
+  it("gives only the owner a dashboard and an editor link for the current post", async () => {
+    const ctx = context({
+      ownerActions: {
+        dashboardHref: "/admin",
+        editHref: (page) => `/admin/editor/${page.id}`,
+      },
+    });
+
+    const ownerView = await resolvePageView(t.db, ctx, owner, { kind: "post", slug: "a-post" }, null);
+    const readerView = await resolvePageView(t.db, ctx, reader, { kind: "post", slug: "a-post" }, null);
+
+    expect(ownerView.layout.ownerDashboardHref).toBe("/admin");
+    expect(ownerView.layout.ownerEditHref).toBe("/admin/editor/p1");
+    expect(readerView.layout.ownerDashboardHref).toBeUndefined();
+    expect(readerView.layout.ownerEditHref).toBeUndefined();
+  });
+
+  it("shows owner actions on the draft preview only when viewing as the owner", async () => {
+    const ctx = previewSurface(context({
+      ownerActions: {
+        dashboardHref: "/admin",
+        editHref: (page) => `/admin/editor/${page.id}`,
+      },
+    }));
+
+    for (const previewAs of [null, "owner"] as const) {
+      const view = await resolvePageView(
+        t.db,
+        ctx,
+        { ...owner, previewAs },
+        { kind: "post", slug: "a-post" },
+        null,
+      );
+      expect(view.layout.ownerDashboardHref).toBe("/admin");
+      expect(view.layout.ownerEditHref).toBe("/admin/editor/p1");
+    }
+
+    for (const previewAs of ["public", "member"] as const) {
+      const view = await resolvePageView(
+        t.db,
+        ctx,
+        { ...owner, previewAs },
+        { kind: "post", slug: "a-post" },
+        null,
+      );
+      expect(view.layout.ownerDashboardHref).toBeUndefined();
+      expect(view.layout.ownerEditHref).toBeUndefined();
+    }
+  });
+
+  it("keeps every viewer variant with owner actions out of shared caches", async () => {
+    const ctx = context({
+      ownerActions: {
+        dashboardHref: "/admin",
+        editHref: (page) => `/admin/editor/${page.id}`,
+      },
+    });
+
+    for (const [viewer, target] of [
+      [owner, { kind: "post", slug: "a-post" } as const],
+      [reader, { kind: "post", slug: "a-post" } as const],
+      [owner, { kind: "post", slug: "missing" } as const],
+    ]) {
+      const response = new Response();
+      await resolvePageView(t.db, ctx, viewer, target, null, response);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    }
   });
 
   it("renders a listing with the theme it is handed", async () => {

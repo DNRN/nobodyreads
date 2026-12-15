@@ -186,6 +186,7 @@
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
+	min-width: 0;
 }
 
 .nr-admin-logo {
@@ -199,6 +200,30 @@
 .nr-admin-logo:hover {
 	color: var(--nr-text);
 	text-decoration: none;
+}
+
+.nr-admin-site-identity {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	line-height: 1.15;
+}
+
+.nr-admin-site-name {
+	overflow: hidden;
+	color: var(--nr-text);
+	font-size: 14px;
+	font-weight: 700;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.nr-admin-site-address {
+	margin-top: 4px;
+	color: var(--nr-muted);
+	font-family: var(--nr-font-mono);
+	font-size: 11.5px;
+	white-space: nowrap;
 }
 
 /* Accent period on the wordmark, e.g. "nobodyreads." */
@@ -230,10 +255,19 @@
 	margin-left: auto;
 	display: flex;
 	align-items: center;
+	flex-shrink: 0;
 	gap: 8px;
 }
 
-.nr-admin-header-right a {
+.nr-admin-copy-link {
+	border: 0;
+	background: transparent;
+	font-family: inherit;
+	cursor: pointer;
+}
+
+.nr-admin-header-right a,
+.nr-admin-copy-link {
 	color: var(--nr-muted);
 	font-size: 13.5px;
 	padding: 8px 12px;
@@ -243,7 +277,8 @@
 		background 0.15s;
 }
 
-.nr-admin-header-right a:hover {
+.nr-admin-header-right a:hover,
+.nr-admin-copy-link:hover {
 	color: var(--nr-text);
 	background: var(--nr-accent-tint);
 	text-decoration: none;
@@ -2418,6 +2453,28 @@
 /* ========================================
    Responsive
    ======================================== */
+@media (max-width: 600px) {
+	.nr-admin-header {
+		padding: 0 14px;
+	}
+
+	.nr-admin-site-name,
+	.nr-admin-open-link,
+	.nr-admin-theme-toggle {
+		display: none;
+	}
+
+	.nr-admin-header-right {
+		gap: 2px;
+	}
+
+	.nr-admin-header-right a,
+	.nr-admin-copy-link {
+		padding-right: 8px;
+		padding-left: 8px;
+	}
+}
+
 @media (max-width: 768px) {
 	/* Sidebar becomes a slide-in drawer */
 	.nr-admin-sidebar {

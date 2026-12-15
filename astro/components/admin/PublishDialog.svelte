@@ -29,6 +29,8 @@
     postHint: string;
     pageHint: string;
     siteNoun?: string;
+    membersLabel?: string;
+    supportersLabel?: string;
     title: string;
     /** Absolute public URL the item will have. */
     url: string;
@@ -57,6 +59,8 @@
     postHint,
     pageHint,
     siteNoun = "site",
+    membersLabel = "Members",
+    supportersLabel = "Supporters",
     title,
     url,
     subscriberCount,
@@ -157,7 +161,7 @@
       <fieldset class="nbr-publish-section">
         <legend class="nr-eyebrow">Who can read it</legend>
         <div class="nr-segmented" role="radiogroup" aria-label="Who can read it">
-          {#each [["public", "Everyone"], ["members", "Members"], ["paid", "Supporters"]] as [value, label] (value)}
+          {#each [["public", "Everyone"], ["members", membersLabel], ["paid", supportersLabel]] as [value, label] (value)}
             <label class="nr-segmented-option">
               <input type="radio" name="publish_access_tier" value={value} bind:group={accessTier} />
               {label}
@@ -194,7 +198,7 @@
           <p class="hint">
             {accessTier === "public"
               ? "Goes out once. Untick to publish quietly — you can still email it later."
-              : `They get the title and summary; the rest stays for ${accessTier === "paid" ? "supporters" : "members"}. Goes out once.`}
+              : `They get the title and summary; the rest stays for ${accessTier === "paid" ? supportersLabel.toLowerCase() : membersLabel.toLowerCase()}. Goes out once.`}
           </p>
         {/if}
 

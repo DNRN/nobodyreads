@@ -425,6 +425,7 @@ export type {
   CustomViewConfig,
   LayoutOptions,
   MenuItem,
+  CommunityVocabulary,
   PageMeta,
   PageKind,
   PageNav,
@@ -542,4 +543,4 @@ export { resolvePageView } from "./render/page.js";
 export type { PageView, RenderTarget } from "./render/page.js";
 export { pagePath, hasFeature, previewSurface } from "./render/context.js";
 export { autoReloadScript, readScratchTemplate } from "./render/preview.js";
-export type { SiteContext, SiteFeatures, Viewer } from "./render/context.js";
+export type { SiteContext, SiteFeatures, SiteOwnerActions, Viewer } from "./render/context.js";

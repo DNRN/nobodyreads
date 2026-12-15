@@ -225,6 +225,13 @@ export interface MenuItem {
   variant?: "default" | "danger";
 }
 
+/** Reader-facing labels for the community widget. Defaults preserve Join/Joined. */
+export interface CommunityVocabulary {
+  joinLabel: string;
+  joinedLabel: string;
+  joinSiteLabel: string;
+}
+
 /** Options passed to a layout function when rendering a page. */
 export interface LayoutOptions {
   title: string;
@@ -265,6 +272,12 @@ export interface LayoutOptions {
    * `${urlPrefix}/api`, which is only right where links and API share a prefix.
    */
   apiBase?: string;
+  /** Reader-facing community labels supplied by the host. */
+  communityVocabulary?: CommunityVocabulary;
+  /** Owner-only dashboard link. Set by `resolvePageView`, never by a reader. */
+  ownerDashboardHref?: string;
+  /** Owner-only editor link for the resolved page. */
+  ownerEditHref?: string;
   /**
    * Whether this page is the site's front page, which is the only place the
    * hero belongs. Stated rather than inferred from the URL: a host that

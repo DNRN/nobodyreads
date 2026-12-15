@@ -30,6 +30,9 @@ const logoutHref = adminCtx?.logoutHref ?? `${adminBase}/logout`;
 // so it falls back to the dashboard's own root.
 const homeUrl = adminCtx?.homeUrl ?? adminBase;
 const siteNoun = adminCtx?.vocabulary?.siteNoun ?? "site";
+const siteUrl = adminCtx?.siteUrl;
+const siteAddress = siteUrl ? new URL(siteUrl).host : "";
+const siteName = adminCtx?.siteName ?? siteAddress;
 
 // AI and payments flags come from the admin context so no per-page prop
 // threading is required; hiding Earnings is presentation, never a gate.
@@ -128,10 +131,24 @@ function navIcon(item: { id: string; icon?: string }): string {
           <button class="nr-admin-hamburger" id="sidebar-toggle" type="button" aria-label="Toggle navigation">
             <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 5a1 1 0 011-1h12a1 1 0 010 2H4a1 1 0 01-1-1zm0 5a1 1 0 011-1h12a1 1 0 010 2H4a1 1 0 01-1-1zm0 5a1 1 0 011-1h12a1 1 0 010 2H4a1 1 0 01-1-1z" clip-rule="evenodd" /></svg>
           </button>
-          <a class="nr-admin-logo" href={homeUrl}>nobodyreads<span class="nr-dot">.</span></a>
+          {siteUrl ? (
+            <div class="nr-admin-site-identity">
+              <span class="nr-admin-site-name">{siteName}</span>
+              <a class="nr-admin-site-address" href={siteUrl} target="_blank" rel="noreferrer">{siteAddress}</a>
+            </div>
+          ) : (
+            <a class="nr-admin-logo" href={homeUrl}>nobodyreads<span class="nr-dot">.</span></a>
+          )}
         </div>
         <div class="nr-admin-header-right">
-          <a href={siteBase} target="_blank">View {siteNoun} ↗</a>
+          {siteUrl ? (
+            <>
+              <a class="nr-admin-open-link" href={siteUrl} target="_blank" rel="noreferrer">Open ↗</a>
+              <button type="button" class="nr-admin-copy-link" data-copy-link={siteUrl}>Copy link</button>
+            </>
+          ) : (
+            <a href={siteBase} target="_blank">View {siteNoun} ↗</a>
+          )}
           <button
             type="button"
             class="nr-admin-theme-toggle"
@@ -231,6 +248,22 @@ function navIcon(item: { id: string; icon?: string }): string {
           else openSidebar();
         });
         overlay.addEventListener("click", closeSidebar);
+      })();
+      // The host-branded header copies the absolute public origin, never the
+      // root-relative siteBase used for in-site preview links.
+      (function () {
+        var button = document.querySelector("[data-copy-link]");
+        if (!button) return;
+        button.addEventListener("click", async function () {
+          var url = button.getAttribute("data-copy-link") || "";
+          try {
+            await navigator.clipboard.writeText(url);
+            button.textContent = "Copied";
+            setTimeout(function () { button.textContent = "Copy link"; }, 1500);
+          } catch {
+            window.prompt("Copy the link:", url);
+          }
+        });
       })();
       // "New post" split button: the ▾ opens a menu (WAI-ARIA menu button).
       (function () {

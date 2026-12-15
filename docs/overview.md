@@ -280,7 +280,7 @@ The admin UI is split across **two layers** by design:
 
 Live in `astro/_injected/admin/`. They are **not** file-system-routed in consuming apps; the `nobodyreadsAdmin()` integration injects routes at a configurable pattern (default `/admin`).
 
-Hosts can supply `vocabulary.siteNoun` through `NobodyreadsAdminContext`; the admin shell, dashboard, content editor, Design, and Settings use that lowercase noun in their localized copy, defaulting to `"site"`. This is copy localization, not a rename of the engine's code or data model. Hosts pass the same noun to `defaultHomePage` when seeding. Post-format destination hints live in `src/content/formats.ts` so the create menu, editor and publish dialog cannot drift. See [ADR 0006](adr/0006-hosts-choose-admin-vocabulary-through-context.md).
+Hosts can supply `vocabulary.siteNoun` through `NobodyreadsAdminContext`; the admin shell, dashboard, content editor, Design, and Settings use that lowercase noun in their localized copy, defaulting to `"site"`. Optional `membersLabel` and `supportersLabel` localize the access-tier labels without changing the data model. This is copy localization, not a rename of the engine's code or data model. Hosts pass the same noun to `defaultHomePage` when seeding. Post-format destination hints live in `src/content/formats.ts` so the create menu, editor and publish dialog cannot drift. A host can also provide `siteUrl` for a name/address admin header with Open and Copy link actions, plus `dashboardIntro` for a definition shown until the first post is published. See [ADR 0006](adr/0006-hosts-choose-admin-vocabulary-through-context.md).
 
 Site identity is split by where a thing is seen. Name, tagline and logo — visible *on* the site — are Design → Brand. Favicon and the default social image — visible *elsewhere* — are Settings → Sharing & SEO, each with a preview of where it actually turns up (browser-tab chrome, social share card), since neither appears on the site itself. Custom token *values* are in Settings too; their keys are still defined in Design's template code. `{admin}/editor/site` redirects to Design; its `/save` route is unchanged and both screens post to it.
 
@@ -316,12 +316,18 @@ interface NobodyreadsAdminContext {
   tenantId: string;
   adminBase: string;    // e.g. "/admin"
   editorBase: string;   // e.g. "/admin/editor"
-  siteBase: string;     // public site prefix for "View site"
+  siteBase: string;     // root-relative public prefix for in-site links
+  siteUrl?: string;     // absolute public origin for the branded header
+  dashboardIntro?: string; // shown until the first published post
   loginHref: string;
   aiEnabled?: boolean;       // hides AI surfaces when no provider is configured
   paymentsEnabled?: boolean; // hides the Payments panel until money can be taken
   operatorNotes?: boolean;   // false: no server-setup diagnostics (hosted authors)
-  vocabulary?: { siteNoun: string }; // creator-facing noun; defaults to "site"
+  vocabulary?: {
+    siteNoun: string;       // creator-facing noun; defaults to "site"
+    membersLabel?: string;  // free access-tier label; defaults to "Members"
+    supportersLabel?: string; // paid access-tier label; defaults to "Supporters"
+  };
 }
 ```
 

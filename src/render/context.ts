@@ -1,4 +1,4 @@
-import type { MenuItem, Page } from "../content/types.js";
+import type { CommunityVocabulary, MenuItem, Page } from "../content/types.js";
 import type { MemberIdentity } from "../community/types.js";
 
 /**
@@ -12,6 +12,13 @@ import type { MemberIdentity } from "../community/types.js";
  * live page supplies too. Anything else that made preview and live diverge
  * would be a second renderer wearing the first one's name.
  */
+export interface SiteOwnerActions {
+  /** The site's owner dashboard. */
+  dashboardHref: string;
+  /** Deep-link to the editor for the page currently being rendered. */
+  editHref(page: Pick<Page, "id">): string;
+}
+
 export interface SiteContext {
   tenantId: string;
 
@@ -79,6 +86,12 @@ export interface SiteContext {
 
   /** Base path for the JSON API the community and comment widgets call. */
   apiBase: string;
+
+  /** Reader-facing community labels. Omit to keep the engine's Join/Joined. */
+  communityVocabulary?: CommunityVocabulary;
+
+  /** Owner actions to show instead of the community Join button. */
+  ownerActions?: SiteOwnerActions;
 
   /**
    * Which reader-facing extras the host has actually mounted.

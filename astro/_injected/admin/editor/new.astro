@@ -48,6 +48,8 @@ const newWhat = kind === "home" ? "home page" : format === "text" ? kind : postF
     formats={POST_FORMATS.map(({ id, label, createHint }) => ({ id, label, hint: createHint(siteNoun) }))}
     pageHint={PAGE_CREATE_HINT}
     siteNoun={siteNoun}
+    membersLabel={ctx.vocabulary?.membersLabel}
+    supportersLabel={ctx.vocabulary?.supportersLabel}
     siteBase={ctx.siteBase}
     subscriberCount={subscriberCount}
     emailEnabled={ctx.emailEnabled ?? isEmailEnabled()}

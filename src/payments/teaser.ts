@@ -8,7 +8,8 @@ import { embedTokenPattern } from "../shared/embed-token.js";
  * Priority:
  *   1. everything above an explicit `<!--paywall-->` or `<!--more-->` marker
  *   2. the author-written `excerpt`
- *   3. the first ~75 words of the body, cut at a **block** boundary
+ *   3. the opening of the body, cut at a **block** boundary: about 75 words,
+ *      and never more than half of the post (see {@link truncateAtBlock})
  *
  * Two things that are easy to get wrong and expensive to get wrong:
  *
@@ -55,39 +56,40 @@ function stripViewTokens(markdown: string): string {
 }
 
 /**
- * Take whole blocks until the word budget is spent.
+ * Take whole blocks until the word budget is spent, and never more than half
+ * of the post.
  *
  * Blocks are split on blank lines, which is markdown's own paragraph boundary,
  * so a fenced code block, table or HTML comment is always taken or skipped
  * whole. A block that would open a fence and not close it is dropped rather
  * than half-included.
+ *
+ * The block that crosses the budget is still taken, so a long opening paragraph
+ * makes a teaser. Half the post's words is a hard cap, though: without it a
+ * short post fits inside the budget whole, and a reader who has not paid is
+ * shown all of it. A post whose first block is already more than half of it
+ * gets no derived teaser; its author can write an excerpt or place a marker.
  */
 function truncateAtBlock(markdown: string, words: number): string {
-  const blocks = markdown.split(/\n[ \t]*\n/).map((b) => b.trim()).filter(Boolean);
+  // Counted over the whole body: a comment with a blank line in it spans blocks.
+  const cap = Math.floor(countWords(markdown) / 2);
+  // Nothing visible to share; the raw markdown would still reach the posts API.
+  if (cap === 0) return "";
 
+  const blocks = markdown.split(/\n[ \t]*\n/).map((b) => b.trim()).filter(Boolean);
   const kept: string[] = [];
-  let budget = words;
-  let truncated = false;
+  let used = 0;
 
   for (const block of blocks) {
-    if (budget <= 0) {
-      truncated = true;
-      break;
-    }
-    if (isUnbalanced(block)) {
-      truncated = true;
-      break;
-    }
-
+    if (used >= words || isUnbalanced(block)) break;
+    const next = used + countWords(block);
+    if (next > cap) break;
     kept.push(block);
-    budget -= countWords(block);
+    used = next;
   }
 
-  if (kept.length === 0) return "";
-  if (blocks.length > kept.length) truncated = true;
-
-  const teaser = kept.join("\n\n");
-  return truncated ? `${teaser}\n\n…` : teaser;
+  // Under the cap something always remains, so a non-empty teaser is cut.
+  return kept.length === 0 ? "" : `${kept.join("\n\n")}\n\n…`;
 }
 
 /** A block that opens a fence or an HTML comment it does not close. */
@@ -100,6 +102,7 @@ function isUnbalanced(block: string): boolean {
   return opens !== closes;
 }
 
-function countWords(block: string): number {
-  return block.split(/\s+/).filter(Boolean).length;
+/** Words a reader would see: an HTML comment is invisible, so it adds none. */
+function countWords(markdown: string): number {
+  return markdown.replace(/<!--[\s\S]*?-->/g, " ").split(/\s+/).filter(Boolean).length;
 }

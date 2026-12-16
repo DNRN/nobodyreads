@@ -57,7 +57,14 @@ describe("priority order", () => {
 describe("word-budget fallback", () => {
   it("stops once the budget is spent and marks the cut", () => {
     const page = makePage({
-      content: ["one two three", "four five six", "seven eight nine"].join("\n\n"),
+      content: [
+        "one two three",
+        "four five six",
+        "seven eight nine",
+        "ten eleven twelve",
+        "thirteen fourteen fifteen",
+        "sixteen seventeen eighteen",
+      ].join("\n\n"),
     });
 
     const teaser = buildTeaser(page, { words: 4 });
@@ -67,9 +74,29 @@ describe("word-budget fallback", () => {
     expect(teaser.endsWith("…")).toBe(true);
   });
 
-  it("does not append an ellipsis when the whole body fits", () => {
-    const page = makePage({ content: "short body" });
-    expect(buildTeaser(page, { words: 50 })).toBe("short body");
+  it("never shows a post whole, however short", () => {
+    expect(buildTeaser(makePage({ content: "short body" }), { words: 50 })).toBe("");
+  });
+
+  it("stops at half the post even inside the budget", () => {
+    const page = makePage({ content: ["alpha beta", "gamma delta", "epsilon zeta", "eta theta"].join("\n\n") });
+    expect(buildTeaser(page)).toBe("alpha beta\n\ngamma delta\n\n…");
+  });
+
+  it("gives no teaser when the opening block is more than half the post", () => {
+    const page = makePage({ content: "one two three four five\n\nsix" });
+    expect(buildTeaser(page)).toBe("");
+  });
+
+  it("does not let a hidden comment stretch the cap over every visible word", () => {
+    const note = Array.from({ length: 30 }, (_, i) => `note${i}`).join(" ");
+    expect(buildTeaser(makePage({ content: `one two three four\n\n<!-- ${note} -->` }))).toBe("");
+    // A blank line inside the comment splits it across blocks.
+    expect(buildTeaser(makePage({ content: `one two three four\n\n<!-- ${note}\n\n${note} -->` }))).toBe("");
+  });
+
+  it("gives no teaser for a post with nothing visible", () => {
+    expect(buildTeaser(makePage({ content: "<!-- only a note -->" }))).toBe("");
   });
 
   it("returns empty for an empty body", () => {

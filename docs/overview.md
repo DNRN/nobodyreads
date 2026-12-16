@@ -472,6 +472,8 @@ responsibility of the host acting as identity provider, not this package.
 
 `src/shared/seo.ts` builds meta tags and JSON-LD structured data from page frontmatter (`seo:` block) and site identity settings. `SiteLayout.astro` injects these into the document head. Pages can set `noIndex`, custom OG images, FAQ structured data, and `noAiTraining` (sets `X-Robots-Tag` response header).
 
+Each JSON-LD block is serialised through `scriptJson`, which escapes `<`, `>` and `&` as `\u00XX`, so a title or FAQ entry containing `</script>` cannot end its element early. Any new inline `<script>` that carries data must go through it too.
+
 ---
 
 ## Configuration

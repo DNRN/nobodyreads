@@ -130,6 +130,16 @@ export function buildMetaTags(options: LayoutOptions): string {
   return lines.join("\n");
 }
 
+/**
+ * JSON for the body of a `<script>` element. The HTML parser ends the element
+ * at the first `</script`, whatever the JSON means, so a title containing one
+ * would break out of it and into the page. `\u003c`-style escapes read back as
+ * the same characters for any JSON parser.
+ */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replace(/[<>&]/g, (ch) => `\\u00${ch.charCodeAt(0).toString(16)}`);
+}
+
 export function buildStructuredData(options: LayoutOptions): string {
   const chunks: string[] = [];
   const siteUrl = resolveSiteUrl(options.siteUrl);
@@ -188,7 +198,7 @@ export function buildStructuredData(options: LayoutOptions): string {
     }
 
     chunks.push(
-      `  <script type="application/ld+json">${JSON.stringify(article)}</script>`
+      `  <script type="application/ld+json">${scriptJson(article)}</script>`
     );
   }
 
@@ -208,7 +218,7 @@ export function buildStructuredData(options: LayoutOptions): string {
       })),
     };
     chunks.push(
-      `  <script type="application/ld+json">${JSON.stringify(faqSchema)}</script>`
+      `  <script type="application/ld+json">${scriptJson(faqSchema)}</script>`
     );
   }
 

@@ -25,6 +25,24 @@ function makeOptions(overrides: Partial<LayoutOptions> = {}): LayoutOptions {
   };
 }
 
+describe("structured data inside script elements", () => {
+  const hostile = 'Tags & <b>bold</b> "quotes" </script><script>alert(1)</script>';
+
+  it("keeps a title and FAQ that contain </script> inside their own elements", () => {
+    const seo = { faq: [{ question: hostile, answer: `<!-- ${hostile}` }] };
+    // The renderer hands the page's seo to the layout as well (src/render/page.ts).
+    const html = buildStructuredData(makeOptions({ page: makePage({ title: hostile, seo }), seo }));
+
+    const bodies = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(
+      (match) => JSON.parse(match[1]),
+    );
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].headline).toBe(hostile);
+    expect(bodies[1].mainEntity[0].name).toBe(hostile);
+    expect(bodies[1].mainEntity[0].acceptedAnswer.text).toBe(`<!-- ${hostile}`);
+  });
+});
+
 describe("social share image resolution", () => {
   it("uses the first in-post image when no explicit ogImage is set", () => {
     const page = makePage({

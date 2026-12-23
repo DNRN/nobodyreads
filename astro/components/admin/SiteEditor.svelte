@@ -780,7 +780,7 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
 
       {#if !codeMode && activeTab === "ai"}
         <div class="nbr-control">
-          <label class="nr-eyebrow" for="ai-prompt">Describe your space</label>
+          <label class="nr-eyebrow" for="ai-prompt">Describe your {siteNoun}</label>
           <textarea
             id="ai-prompt"
             class="nbr-ai-prompt"

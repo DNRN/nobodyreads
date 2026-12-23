@@ -3,6 +3,8 @@
 // Usage: <div data-community data-api-base="/api" data-login-href="/login"
 //             data-slug="my-post"></div>
 // The slug attribute is optional; when present a like button is rendered.
+// Also optional: data-join-label, data-joined-label, data-join-site-label and
+// data-space-noun, what the site calls itself ("blog" by default).
 
 import { injectStyles, loginUrl, onReady, request } from "./shared/api.js";
 import { COMMUNITY_CSS, COMMUNITY_STYLE_ID } from "./shared/styles.js";
@@ -19,7 +21,9 @@ async function init(root: HTMLElement): Promise<void> {
   const compact = root.classList.contains("nb-community--topbar");
   const joinLabel = root.getAttribute("data-join-label") || "Join";
   const joinedLabel = root.getAttribute("data-joined-label") || "Joined";
-  const joinSiteLabel = root.getAttribute("data-join-site-label") || "Join this space";
+  // What the site calls itself ("blog" by default); the host sets it.
+  const spaceNoun = root.getAttribute("data-space-noun") || "blog";
+  const joinSiteLabel = root.getAttribute("data-join-site-label") || `Join this ${spaceNoun}`;
 
   const membership = await request<MembershipState>(apiBase + "/membership");
   if (!membership.ok || !membership.body) return;
@@ -56,9 +60,9 @@ async function init(root: HTMLElement): Promise<void> {
       joinBtn.classList.toggle("joined", !!state.joined);
       joinBtn.disabled = !!state.isOwner;
       joinBtn.title = state.isOwner
-        ? "You can't join your own plot"
+        ? `You can't join your own ${spaceNoun}`
         : state.joined
-          ? "Click to leave this space"
+          ? `Click to leave this ${spaceNoun}`
           : "";
     }
     if (likeBtn) {

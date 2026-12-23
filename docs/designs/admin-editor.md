@@ -184,7 +184,7 @@ Three-part shell reused across tabs: **controls (left) · live preview (right)**
 - **Brand (11)** — Site name, Tagline, Logo (upload/from library). Live header preview.
   Notes favicon/social live in Settings. First tab: identity before styling. Feeds
   `{{siteName}}`, `{{siteTagline}}`, `{{siteLogo}}` tokens.
-- **AI (07)** — "Describe your space" prompt + starter chips (warm & literary, brutalist
+- **AI (07)** — "Describe your {site noun}" prompt + starter chips (warm & literary, brutalist
   zine, calm podcast, minimal mono). Returns a **reviewable proposal** — Palette / Type /
   Layout, each with a "Tweak" pill (outlined + sliders icon) that opens the same visual
   controls as the other tabs — beside a live site preview. Actions: Regenerate /

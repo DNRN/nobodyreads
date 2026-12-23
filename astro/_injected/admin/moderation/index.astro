@@ -11,6 +11,7 @@ import {
 import type { ModerationQueueStatus } from "nobodyreads";
 
 const ctx = requireAdminContext(Astro.locals);
+const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
 
 const db = await initDb();
 
@@ -69,7 +70,7 @@ function formatDate(iso: string): string {
         {rulesetHtml ? (
           <>
             <p class="hint" style="margin-top:0">
-              These rules apply to every plot here and are set by the site operator — you can read them, but not change them.
+              These rules apply to every {siteNoun} here and are set by the site operator — you can read them, but not change them.
             </p>
             <details class="settings-card" style="display:block">
               <summary style="cursor:pointer">Read the rules</summary>

@@ -225,11 +225,11 @@ export interface MenuItem {
   variant?: "default" | "danger";
 }
 
-/** Reader-facing labels for the community widget and paywall. Defaults preserve Join/Joined/Members/Supporters. */
+/** Reader-facing labels for the community widget and paywall. Defaults preserve Join/Joined/Members/Supporters, with "Join this" plus the site's `spaceNoun` as the call to action. */
 export interface CommunityVocabulary {
   joinLabel: string;
   joinedLabel: string;
-  /** Full call to action, e.g. "Join this space". Also opens the members-only paywall's "… to read the whole thing." sentence. */
+  /** Full call to action, e.g. "Join this blog". Also opens the members-only paywall's "… to read the whole thing." sentence. */
   joinSiteLabel: string;
   /** Free access-tier label on the members-only paywall. Defaults to "Members". */
   membersLabel?: string;
@@ -279,6 +279,12 @@ export interface LayoutOptions {
   apiBase?: string;
   /** Reader-facing community labels supplied by the host. */
   communityVocabulary?: CommunityVocabulary;
+  /**
+   * What the site calls itself in reader-facing copy (`SiteContext.spaceNoun`).
+   * Names the site in the join button's hover hints and default call to
+   * action. Defaults to "blog".
+   */
+  spaceNoun?: string;
   /** Owner-only dashboard link. Set by `resolvePageView`, never by a reader. */
   ownerDashboardHref?: string;
   /** Owner-only editor link for the resolved page. */

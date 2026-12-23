@@ -129,6 +129,7 @@ describe("resolvePageView", () => {
     expect(view.layout.siteTagline).toBe("Notes from a shed");
     expect(view.layout.heroEyebrow).toBe("alice.example.com");
     expect(view.layout.siteUrl).toBe("https://alice.example.com");
+    expect(view.layout.spaceNoun).toBe("plot");
     expect(view.layout.menuHeader).toBe("@alice");
     expect(view.layout.menuItems).toHaveLength(1);
   });
@@ -292,6 +293,7 @@ describe("resolvePageView", () => {
     expect(view.layout.seo?.noIndex).toBe(true);
     // Still the site's own chrome: a 404 on a plot is not a 404 on the engine.
     expect(view.layout.siteName).toBe("Alice's plot");
+    expect(view.layout.spaceNoun).toBe("plot");
     expect(view.layout.menuHeader).toBe("@alice");
   });
 });

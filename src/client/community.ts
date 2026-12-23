@@ -3,12 +3,14 @@
 // Usage: <div data-community data-api-base="/api" data-login-href="/login"
 //             data-slug="my-post"></div>
 // The slug attribute is optional; when present a like button is rendered.
-// Also optional: data-join-label, data-joined-label, data-join-site-label and
-// data-space-noun, what the site calls itself ("blog" by default).
+// Also optional: data-join-label, data-joined-label, data-join-site-label,
+// data-owner-hint, data-joined-hint and data-space-noun, what the site calls
+// itself ("blog" by default); see shared/widget-copy.ts.
 
 import { injectStyles, loginUrl, onReady, request } from "./shared/api.js";
 import { COMMUNITY_CSS, COMMUNITY_STYLE_ID } from "./shared/styles.js";
 import type { LikeState, MembershipState } from "./shared/types.js";
+import { joinCopy } from "./shared/widget-copy.js";
 
 async function init(root: HTMLElement): Promise<void> {
   injectStyles(COMMUNITY_STYLE_ID, COMMUNITY_CSS);
@@ -19,11 +21,7 @@ async function init(root: HTMLElement): Promise<void> {
   const likesOnly = root.hasAttribute("data-likes-only");
   const joinOnly = root.hasAttribute("data-join-only");
   const compact = root.classList.contains("nb-community--topbar");
-  const joinLabel = root.getAttribute("data-join-label") || "Join";
-  const joinedLabel = root.getAttribute("data-joined-label") || "Joined";
-  // What the site calls itself ("blog" by default); the host sets it.
-  const spaceNoun = root.getAttribute("data-space-noun") || "blog";
-  const joinSiteLabel = root.getAttribute("data-join-site-label") || `Join this ${spaceNoun}`;
+  const { joinLabel, joinedLabel, joinSiteLabel, ownerHint, joinedHint } = joinCopy(root);
 
   const membership = await request<MembershipState>(apiBase + "/membership");
   if (!membership.ok || !membership.body) return;
@@ -59,11 +57,7 @@ async function init(root: HTMLElement): Promise<void> {
           : joinSiteLabel;
       joinBtn.classList.toggle("joined", !!state.joined);
       joinBtn.disabled = !!state.isOwner;
-      joinBtn.title = state.isOwner
-        ? `You can't join your own ${spaceNoun}`
-        : state.joined
-          ? `Click to leave this ${spaceNoun}`
-          : "";
+      joinBtn.title = state.isOwner ? ownerHint : state.joined ? joinedHint : "";
     }
     if (likeBtn) {
       likeBtn.innerHTML =

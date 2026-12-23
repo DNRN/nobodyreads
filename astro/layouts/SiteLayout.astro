@@ -189,6 +189,12 @@ const communityApiBase = options.apiBase ?? `${options.urlPrefix || ""}/api`;
 const communityLoginHref = options.loginHref ?? `${options.urlPrefix || ""}/login`;
 const communityVocabulary = options.communityVocabulary;
 const spaceNoun = options.spaceNoun ?? "blog";
+// Hover hints go out only when the host words them; the widget builds the
+// defaults from the noun, so they live in one place.
+const hintAttrs = [
+  communityVocabulary?.ownerHint && ` data-owner-hint="${escapeHtml(communityVocabulary.ownerHint)}"`,
+  communityVocabulary?.joinedHint && ` data-joined-hint="${escapeHtml(communityVocabulary.joinedHint)}"`,
+].filter(Boolean).join("");
 // `target="_top"` is a no-op on a top-level page and keeps the Design editor's
 // preview iframe from loading the admin inside itself.
 const ownerEditBlock = options.ownerEditHref
@@ -199,7 +205,7 @@ const ownerEditBlock = options.ownerEditHref
 const communityBlock = options.ownerDashboardHref
   ? `<div class="nav-auth nb-owner-bar" role="group" aria-label="Owner actions">${ownerEditBlock}<a href="${escapeHtml(options.ownerDashboardHref)}" target="_top">Dashboard</a></div>`
   : showCommunity
-    ? `<div class="nb-community nb-community--topbar" data-community data-join-only data-api-base="${escapeHtml(communityApiBase)}" data-login-href="${escapeHtml(communityLoginHref)}" data-join-label="${escapeHtml(communityVocabulary?.joinLabel ?? "Join")}" data-joined-label="${escapeHtml(communityVocabulary?.joinedLabel ?? "Joined")}" data-join-site-label="${escapeHtml(communityVocabulary?.joinSiteLabel ?? `Join this ${spaceNoun}`)}" data-space-noun="${escapeHtml(spaceNoun)}"></div>`
+    ? `<div class="nb-community nb-community--topbar" data-community data-join-only data-api-base="${escapeHtml(communityApiBase)}" data-login-href="${escapeHtml(communityLoginHref)}" data-join-label="${escapeHtml(communityVocabulary?.joinLabel ?? "Join")}" data-joined-label="${escapeHtml(communityVocabulary?.joinedLabel ?? "Joined")}" data-join-site-label="${escapeHtml(communityVocabulary?.joinSiteLabel ?? `Join this ${spaceNoun}`)}" data-space-noun="${escapeHtml(spaceNoun)}"${hintAttrs}></div>`
     : "";
 const navToggle = menuItems.length
   ? `<button class="nav-toggle" type="button" data-nav-toggle aria-label="Account menu" aria-haspopup="true" aria-controls="site-menu" aria-expanded="false">

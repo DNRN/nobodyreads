@@ -1,6 +1,6 @@
 # Hosts choose admin vocabulary through context
 
-Status: Accepted — 2026-12-14
+Status: Accepted — 2026-12-14. Amended after acceptance on 2026-12-15 by #64 (`9e148a6`), which added the `membersLabel`/`supportersLabel` sentence to the decision and the last two consequences; the text as accepted is in `806785a`.
 
 Embedding hosts need their own creator-facing noun for the thing the engine calls a site. Extending [ADR 0005](0005-hosts-extend-the-admin-shell-through-context.md), hosts supply an optional `vocabulary.siteNoun` on `NobodyreadsAdminContext`; the admin shell, dashboard, content editor, Design, and Settings use it in their localized copy, and newly seeded starter content can use the same noun, with `"site"` as the standalone default. Optional `membersLabel` and `supportersLabel` localize the free and paid access-tier labels without changing their `members` and `paid` data values. The alternative — hard-coding a host's brand vocabulary or forking admin pages — would break the engine's host-neutral boundary.
 

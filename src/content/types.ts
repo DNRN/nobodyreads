@@ -225,7 +225,7 @@ export interface MenuItem {
   variant?: "default" | "danger";
 }
 
-/** Reader-facing labels for the community widget and paywall. Defaults preserve Join/Joined/Members/Supporters, with "Join this" plus the site's `spaceNoun` as the call to action. */
+/** Reader-facing labels for the community widget and paywall. Defaults preserve Join/Joined/Members/Supporters; the call to action and hover hints default to sentences naming the site's `spaceNoun`. */
 export interface CommunityVocabulary {
   joinLabel: string;
   joinedLabel: string;
@@ -235,6 +235,10 @@ export interface CommunityVocabulary {
   membersLabel?: string;
   /** Paid access-tier label on the supporters-only paywall. Defaults to "Supporters". */
   supportersLabel?: string;
+  /** Hover hint on the site owner's own join button, which is disabled. Defaults to "You can't join your own <spaceNoun>". */
+  ownerHint?: string;
+  /** Hover hint on the join button once joined: a click undoes it. Defaults to "Click to leave this <spaceNoun>". */
+  joinedHint?: string;
 }
 
 /** Options passed to a layout function when rendering a page. */

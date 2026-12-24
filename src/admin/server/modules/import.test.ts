@@ -58,6 +58,7 @@ function fakeStorage() {
       key,
       url: `/media/${key}`,
     })),
+    putFile: vi.fn(),
     assemble: vi.fn(),
     openRead: vi.fn(async () => Readable.from([])),
     delete: vi.fn(async (key: string) => {

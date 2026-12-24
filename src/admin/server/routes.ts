@@ -34,10 +34,9 @@ export interface AdminRouterOptions {
    */
   keyPrefix?: string;
   /**
-   * Largest file a chunked upload session accepts, in bytes. Defaults to
-   * 500 MB. Must stay within what the storage backend can assemble — GCS
-   * `compose` tops out at 32 × 16 MiB = 512 MiB, and sessions refuse files
-   * that would exceed `MediaStorage.maxParts`.
+   * Largest audio file a chunked upload session accepts, in bytes. Defaults to
+   * 500 MB. Whatever the cap, sessions refuse files the storage backend cannot
+   * assemble (`MediaStorage.maxParts` × 16 MiB: 16 GiB on GCS).
    */
   maxUploadBytes?: number;
   /**

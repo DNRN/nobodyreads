@@ -25,7 +25,7 @@ import { IngestError, ingestHtml, ingestUrl, ingestZip } from "../../../import/i
 import { parseManifest, stageMedia, type ManifestEntry } from "../../../import/manifest.js";
 import { parsePublicProposal, type ImportProposal } from "../../../import/proposal.js";
 import { validateProposal, type ProposalValidation } from "../../../import/validate.js";
-import { deleteMediaRecord, listAllPages } from "../../../content/db.js";
+import { deleteMediaRecord, getMediaById, listAllPages } from "../../../content/db.js";
 
 /** Uploads above this are refused before buffering the whole multipart body. */
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -230,16 +230,23 @@ export function createImportRoutes(ctx: AdminModuleContext): Hono {
     const manifest = parseManifest((body as { manifest?: unknown } | null)?.manifest);
     if (!manifest) return c.json({ error: "The manifest did not survive the round-trip." }, 400);
 
-    for (const entry of manifest) {
+    let discarded = 0;
+    for (const { mediaId } of manifest) {
+      // The manifest comes back from the client, so its ids only ever look up
+      // this tenant's own rows, and its storage keys aren't used at all: in a
+      // bucket several sites share, one could name another site's file.
+      const staged = await getMediaById(db, mediaId, tenantId, (key) => key);
+      if (!staged) continue;
       // Storage is best-effort: a missing object must not keep the media row
       // alive, and a half-deleted import must not fail the whole cleanup.
-      await ctx.storage?.delete(entry.key).catch(() => undefined);
-      await deleteMediaRecord(db, entry.mediaId, tenantId);
+      await ctx.storage?.delete(staged.storageKey).catch(() => undefined);
+      await deleteMediaRecord(db, mediaId, tenantId);
+      discarded += 1;
     }
     for (const [id, job] of jobs) {
       if (job.tenantId === tenantId) jobs.delete(id);
     }
-    return c.json({ discarded: manifest.length });
+    return c.json({ discarded });
   });
 
   return app;

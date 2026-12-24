@@ -229,7 +229,7 @@ src/
   admin/server/           # editor route factories
   content/                # posts, pages, views
   subscription/           # subscribers + email
-  media/                  # storage (fs + GCS)
+  media/                  # storage (fs, GCS, S3), chunked uploads, video processing
 astro/
   _injected/admin/        # admin pages (not auto-routed — injected)
   layouts/, components/   # shared Astro building blocks

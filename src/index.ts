@@ -431,6 +431,8 @@ export type {
   PageNav,
   PostFormat,
   FaqItem,
+  MediaRole,
+  MediaStatus,
 } from "./content/types.js";
 export { PAGE_CREATE_HINT, POST_FORMATS, postFormat, formatFromContentType } from "./content/formats.js";
 export type { PostFormatSpec } from "./content/formats.js";
@@ -457,6 +459,24 @@ export type { ByteRange } from "./media/range.js";
 // Hosts deleting a tenant must also drop its in-flight chunked uploads; the
 // part-key layout is the engine's, so the host calls this instead.
 export { discardUploadSessions } from "./media/upload/session.js";
+
+// Video processing (ADR 0008): the pipeline a host supplies, and what the
+// process doing the work reports back with.
+export {
+  completeVideoProcessing,
+  failVideoProcessing,
+  mediaStatus,
+  videoDerivedKeys,
+} from "./media/video-processing.js";
+export type {
+  ProcessedVideo,
+  VideoPipeline,
+  VideoProcessingEvent,
+  VideoRun,
+  VideoVerdict,
+} from "./media/video-processing.js";
+export type { VideoProbe } from "./media/upload/video.js";
+export { passthroughVideoPipeline } from "./media/video-passthrough.js";
 
 // Editor auth
 export {

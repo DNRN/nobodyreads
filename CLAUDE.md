@@ -62,7 +62,7 @@ src/
     server/             # Hono admin route factories (content, views, theme, media, auth)
     client/             # Browser editor bundles (CodeMirror 6), built to public/
   subscription/         # Email subscribers + notification routes
-  media/                # Storage abstraction (local, GCS, S3)
+  media/                # Storage backends (local, GCS, S3), chunked uploads, video processing
   template/             # Design tokens, section components, CSS/HTML generation
   shared/               # DB init, HTTP helpers, SEO, site settings, template revisions
   astro/                # Astro integration + admin context types

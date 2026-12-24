@@ -1,0 +1,339 @@
+import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import type { Database } from "../db/index.js";
+import type { MediaStatus } from "../content/types.js";
+import { media } from "./schema.js";
+import type { MediaStorage } from "./storage.js";
+import type { VideoProbe } from "./upload/video.js";
+
+/**
+ * A post's video, from uploaded to ready (ADR 0008).
+ *
+ * The engine owns the video's row and what state it is in. The work itself is
+ * the host's: a {@link VideoPipeline} takes over once the upload is stored, in
+ * this process or another one, and reports back through
+ * `completeVideoProcessing` or `failVideoProcessing`.
+ */
+
+/** What a host supplies to turn uploaded videos into ones browsers play. */
+export interface VideoPipeline {
+  /**
+   * Judge a video by what its file says, before it is stored. The author reads
+   * a refusal's `reason`.
+   */
+  accept(probe: VideoProbe): VideoVerdict | Promise<VideoVerdict>;
+  /**
+   * Begin processing a stored video. Called once per upload. Resolve as soon
+   * as the work is under way: the author's upload waits for this. Throwing
+   * fails the video.
+   */
+  start(event: VideoProcessingEvent): void | Promise<void>;
+}
+
+export type VideoVerdict = { ok: true } | { ok: false; reason: string };
+
+/** One attempt at processing one video. */
+export interface VideoRun {
+  tenantId: string;
+  /** The source video's media id. */
+  mediaId: string;
+  /** Random id of this attempt, and part of the keys its files live at. */
+  run: string;
+}
+
+export interface VideoProcessingEvent extends VideoRun {
+  /** The host's media key prefix, as given to the admin routes. */
+  keyPrefix: string;
+  /** Where the uploaded video is stored. */
+  storageKey: string;
+  mimeType: string;
+  size: number;
+  probe: VideoProbe;
+}
+
+export interface ProcessedVideo extends VideoRun {
+  keyPrefix: string;
+  /** Of what readers will play, as displayed. */
+  width: number;
+  height: number;
+  durationSeconds: number | null;
+  /**
+   * Bytes of the MP4 stored at `videoDerivedKeys().playback`. Leave it out
+   * when the uploaded file is what readers play.
+   */
+  playbackSize?: number;
+  /** Bytes of the JPEG stored at `videoDerivedKeys().poster`, if there is one. */
+  posterSize?: number;
+}
+
+/** How long a video may take to process when the host doesn't say. */
+export const DEFAULT_VIDEO_PROCESSING_LIMIT_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Where a run stores the files it makes from a video.
+ *
+ * Fixed by the source and the run, so deleting a video finds its files even if
+ * the run died before reporting them. A new run gets new keys, so a file can be
+ * cached forever: nothing is rewritten once something points at it.
+ */
+export function videoDerivedKeys(
+  keyPrefix: string,
+  sourceId: string,
+  run: string,
+): { playback: string; poster: string } {
+  const dir = `${keyPrefix}video/${sourceId}/${run}`;
+  return { playback: `${dir}/playback.mp4`, poster: `${dir}/poster.jpg` };
+}
+
+/** Media id of a file a run made. Fixed too, so a result reported twice is stored once. */
+function derivedMediaId(run: string, role: "playback" | "poster"): string {
+  return `${run}-${role}`;
+}
+
+/** Epoch seconds, as `processing_deadline` is stored. */
+function nowSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+/**
+ * What state a media row is in, and why if it failed.
+ *
+ * A run can die without a word (a timeout, a killed process), so a deadline
+ * set when it starts decides instead: past it, "processing" reads as failed.
+ * That happens here, on read; nothing needs to sweep for it.
+ */
+export function mediaStatus(
+  row: Pick<typeof media.$inferSelect, "status" | "failureReason" | "processingDeadline">,
+): { status: MediaStatus; failureReason: string | null } {
+  if (row.status === "failed") return { status: "failed", failureReason: row.failureReason };
+  if (row.status !== "processing") return { status: "ready", failureReason: null };
+  return (row.processingDeadline ?? 0) > nowSeconds()
+    ? { status: "processing", failureReason: null }
+    : { status: "failed", failureReason: "This video took too long to process. Upload it again." };
+}
+
+/**
+ * Record an uploaded video as this tenant's and hand it to the pipeline. The
+ * row exists, as `processing` with its deadline set, before the pipeline hears
+ * of it, so a run may report back at any speed.
+ */
+export async function beginVideoProcessing(
+  db: Database,
+  pipeline: VideoPipeline,
+  limitMs: number,
+  video: Omit<VideoProcessingEvent, "run"> & { originalName: string },
+): Promise<void> {
+  const { originalName, ...upload } = video;
+  const run = randomUUID();
+  await db.insert(media).values({
+    mediaId: upload.mediaId,
+    tenantId: upload.tenantId,
+    storageKey: upload.storageKey,
+    originalName,
+    mimeType: upload.mimeType,
+    size: upload.size,
+    durationSeconds: upload.probe.durationSeconds,
+    width: upload.probe.width,
+    height: upload.probe.height,
+    role: "source",
+    status: "processing",
+    processingRun: run,
+    processingDeadline: nowSeconds() + Math.ceil(limitMs / 1000),
+  });
+  try {
+    await pipeline.start({ ...upload, run });
+  } catch (err) {
+    console.error(`video ${upload.mediaId}: processing did not start:`, err);
+    await failVideoProcessing(db, {
+      tenantId: upload.tenantId,
+      mediaId: upload.mediaId,
+      run,
+      reason: "We couldn't start processing this video.",
+    });
+  }
+}
+
+/**
+ * A run finished: its files are stored at `videoDerivedKeys()`, so point the
+ * video at them and mark it ready. Safe to call again with the same result.
+ *
+ * Returns false when the result came too late to use: the video was deleted,
+ * failed, ran past its deadline or moved on to another run. The run's files are
+ * deleted then and nothing else changes.
+ */
+export async function completeVideoProcessing(
+  db: Database,
+  storage: MediaStorage,
+  done: ProcessedVideo,
+): Promise<boolean> {
+  const { tenantId, mediaId, run } = done;
+  const keys = videoDerivedKeys(done.keyPrefix, mediaId, run);
+  const made = [
+    { role: "playback", size: done.playbackSize, originalName: "playback.mp4", mimeType: "video/mp4" },
+    { role: "poster", size: done.posterSize, originalName: "poster.jpg", mimeType: "image/jpeg" },
+  ] as const;
+  const files = made.flatMap(({ role, size, ...file }) =>
+    size === undefined
+      ? []
+      : [{ ...file, role, size, tenantId, sourceMediaId: mediaId, mediaId: derivedMediaId(run, role), storageKey: keys[role] }],
+  );
+  const fileIds = files.map((f) => f.mediaId);
+
+  const thisRun = and(
+    eq(media.mediaId, mediaId),
+    eq(media.tenantId, tenantId),
+    eq(media.processingRun, run),
+  );
+  const markReady = db
+    .update(media)
+    .set({
+      status: "ready",
+      width: done.width,
+      height: done.height,
+      durationSeconds: done.durationSeconds,
+    })
+    .where(and(thisRun, eq(media.status, "processing"), gt(media.processingDeadline, nowSeconds())))
+    .returning({ mediaId: media.mediaId });
+
+  // One transaction, so no reader finds a ready video without its files.
+  const [marked] =
+    files.length > 0
+      ? await db.batch([markReady, db.insert(media).values(files).onConflictDoNothing()])
+      : [await markReady];
+
+  if (marked.length === 0) {
+    const [current] = await db.select({ status: media.status }).from(media).where(thisRun).limit(1);
+    if (current?.status !== "ready") {
+      await db
+        .delete(media)
+        .where(and(inArray(media.mediaId, fileIds), eq(media.tenantId, tenantId)));
+      await Promise.all(files.map((f) => storage.delete(f.storageKey)));
+      return false;
+    }
+    // Reported before; the first report stands.
+  }
+
+  // Files of an earlier run: nothing points at them any more.
+  const replaced = await db
+    .delete(media)
+    .where(
+      and(
+        eq(media.sourceMediaId, mediaId),
+        eq(media.tenantId, tenantId),
+        notInArray(media.mediaId, fileIds),
+      ),
+    )
+    .returning({ storageKey: media.storageKey });
+  await Promise.all(replaced.map((f) => storage.delete(f.storageKey)));
+  return true;
+}
+
+/**
+ * A run failed. The author reads `reason`. Only a video still processing on
+ * this run takes it, so repeating the call, or calling it late, is harmless.
+ */
+export async function failVideoProcessing(
+  db: Database,
+  { tenantId, mediaId, run, reason }: VideoRun & { reason: string },
+): Promise<void> {
+  await db
+    .update(media)
+    .set({ status: "failed", failureReason: reason })
+    .where(
+      and(
+        eq(media.mediaId, mediaId),
+        eq(media.tenantId, tenantId),
+        eq(media.processingRun, run),
+        eq(media.status, "processing"),
+      ),
+    );
+}
+
+/** What the editor shows while a video is on its way. */
+export interface MediaProgress {
+  id: string;
+  status: MediaStatus;
+  failureReason: string | null;
+  durationSeconds: number | null;
+  width: number | null;
+  height: number | null;
+  posterUrl: string | null;
+}
+
+/** One library file's state, or null when this tenant has no such file. */
+export async function getMediaProgress(
+  db: Database,
+  tenantId: string,
+  mediaId: string,
+  urlFn: (key: string) => string,
+): Promise<MediaProgress | null> {
+  const [row] = await db
+    .select()
+    .from(media)
+    .where(
+      and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId), isNull(media.sourceMediaId)),
+    )
+    .limit(1);
+  if (!row) return null;
+
+  const { status, failureReason } = mediaStatus(row);
+  let posterUrl: string | null = null;
+  if (status === "ready" && row.processingRun) {
+    const [poster] = await db
+      .select({ storageKey: media.storageKey })
+      .from(media)
+      .where(
+        and(
+          eq(media.mediaId, derivedMediaId(row.processingRun, "poster")),
+          eq(media.tenantId, tenantId),
+        ),
+      )
+      .limit(1);
+    if (poster) posterUrl = urlFn(poster.storageKey);
+  }
+  const { durationSeconds, width, height } = row;
+  return { id: mediaId, status, failureReason, durationSeconds, width, height, posterUrl };
+}
+
+/**
+ * Delete a library file for good: the stored object, its row and, for a video,
+ * everything made from it. Does nothing when this tenant has no such file, and
+ * takes every key from the tenant's own rows, never from the request.
+ *
+ * The object goes first, so a storage failure leaves a row to try again with.
+ * A video's derived files go last: a run reporting back meanwhile either finds
+ * the row gone and deletes its own files, or wrote them in time to be deleted
+ * here.
+ */
+export async function deleteMedia(
+  db: Database,
+  storage: MediaStorage,
+  keyPrefix: string,
+  tenantId: string,
+  mediaId: string,
+): Promise<void> {
+  const isFile = and(
+    eq(media.mediaId, mediaId),
+    eq(media.tenantId, tenantId),
+    isNull(media.sourceMediaId),
+  );
+  const [file] = await db.select().from(media).where(isFile).limit(1);
+  if (!file) return;
+
+  await storage.delete(file.storageKey);
+  const [derived] = await db.batch([
+    db
+      .delete(media)
+      .where(and(eq(media.sourceMediaId, mediaId), eq(media.tenantId, tenantId)))
+      .returning({ storageKey: media.storageKey }),
+    db.delete(media).where(isFile),
+  ]);
+
+  const keys = new Set(derived.map((f) => f.storageKey));
+  if (file.processingRun) {
+    // A run that died after storing its files left them without rows.
+    const { playback, poster } = videoDerivedKeys(keyPrefix, mediaId, file.processingRun);
+    keys.add(playback).add(poster);
+  }
+  await Promise.all([...keys].map((key) => storage.delete(key)));
+}

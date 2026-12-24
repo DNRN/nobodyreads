@@ -153,6 +153,11 @@ export interface PodcastEpisode {
   };
 }
 
+export type MediaStatus = "ready" | "processing" | "failed";
+
+/** What a video file is to its post. "playback" and "poster" are made from a "source". */
+export type MediaRole = "source" | "playback" | "poster";
+
 /** An uploaded media file (image, video, audio, etc.). */
 export interface Media {
   id: string;
@@ -162,6 +167,15 @@ export interface Media {
   size: number;
   /** Whole seconds for audio/video, read from the file itself; null otherwise. */
   durationSeconds: number | null;
+  /** As displayed. Null for anything but video. */
+  width: number | null;
+  height: number | null;
+  /** Always "ready", except for a video still being processed or that failed. */
+  status: MediaStatus;
+  /** Why it failed, in words for the author. */
+  failureReason: string | null;
+  /** "source" = a video uploaded for a post; null = a plain library file. */
+  role: MediaRole | null;
   createdAt: string;
   /** Public URL to access the file (computed, not stored). */
   url: string;

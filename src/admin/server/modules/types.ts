@@ -22,6 +22,12 @@ export interface AiProviderConfig {
   apiKey?: string;
   baseURL?: string;
   model: string;
+  /**
+   * Extra fields for the body of every `openai-compatible` request, for what a
+   * gateway adds to the protocol: OpenRouter takes routing rules this way, such
+   * as `{ provider: { zdr: true } }`. The other providers ignore it.
+   */
+  extraBody?: Record<string, unknown>;
 }
 
 /**

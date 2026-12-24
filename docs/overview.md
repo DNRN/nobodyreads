@@ -631,6 +631,8 @@ app.route(
 
 To take video, also pass a `videoPipeline`. Set `offeredFormats` here if not every site may have it, and on the admin context in every case, since the pages can't see the pipeline and default to text and audio (see [Video processing](#video-processing)).
 
+AI features take an `AiProviderConfig` from the host (`ai`, and `importAi` for the import agent). `extraBody` adds fields to every `openai-compatible` request, for what a gateway adds to the protocol, such as OpenRouter's `{ provider: { zdr: true } }`. `reviewContent` can judge an image only through `openai-compatible` or `anthropic`; the other providers report it as unreviewed.
+
 #### Discoverability: robots.txt and sitemap.xml
 
 `createRobotsRoutes` and `createSitemapRoutes` serve `/robots.txt` and

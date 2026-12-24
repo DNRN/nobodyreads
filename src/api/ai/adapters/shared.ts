@@ -57,11 +57,10 @@ export interface StructuredCallImage {
 /**
  * Guard for adapters that cannot see images.
  *
- * Vision is implemented on the Anthropic adapter only, because that is the one
- * `.me` pins for moderation and adding it to four backends on spec would be
- * four untested code paths. The rest throw rather than silently judging an
- * image on its filename — a screening call that quietly saw nothing is worse
- * than one that failed, because the caller records the former as "clear".
+ * The Anthropic and OpenAI-compatible adapters send images; nothing needs the
+ * others to yet. They throw rather than silently judging an image on its
+ * filename — a screening call that quietly saw nothing is worse than one that
+ * failed, because the caller records the former as "clear".
  */
 export function assertNoImages(spec: StructuredCallSpec, backend: string): void {
   if (spec.images && spec.images.length > 0) {

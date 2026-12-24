@@ -1,6 +1,6 @@
 # The first-run dashboard offers the format registry; hosts announce formats it lacks
 
-Status: Accepted — 2026-12-15
+Status: Accepted — 2026-12-15. Its rules that the dashboard and the create menu offer every registry format, and that a registry entry drops the host's upcoming one, superseded by [0008](0008-video-is-processed-by-a-host-supplied-pipeline.md) on 2026-12-23.
 
 Until a site publishes its first post, the dashboard checklist's "Publish your
 first post" step links only the text editor. An author who came to record never

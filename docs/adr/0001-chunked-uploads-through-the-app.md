@@ -1,5 +1,7 @@
 # Chunked uploads through the app, not direct-to-storage
 
+Status: Accepted. Its 512 MiB ceiling under GCS `compose` superseded by [0008](0008-video-is-processed-by-a-host-supplied-pipeline.md) on 2026-12-23.
+
 Hosting platforms commonly cap HTTP request bodies (Cloud Run, for one, at
 32 MB) — far below podcast-length audio — so large media needs a strategy.
 We decided uploads travel as **16 MiB chunks through the app's own routes**,

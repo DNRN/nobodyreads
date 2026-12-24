@@ -1,6 +1,6 @@
 # Post formats are a registry on `content_type`, not new kinds
 
-Status: Proposed — 2026-10-27
+Status: Accepted — 2026-12-23
 
 Posts already come in two formats — text and audio episodes (`content_type`
 NULL or `'audio'`) — and video is next. The admin offers no format choice at

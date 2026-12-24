@@ -33,8 +33,11 @@ export type PageKind = "home" | "page" | "post";
 /**
  * What a post is made of — its main content. Stored in `content_type`
  * (NULL = text). See `content/formats.ts` for what each one means in the UI.
+ *
+ * "video" can be offered, uploaded and processed (ADR 0008) but has no
+ * registry entry yet, so no post can be one.
  */
-export type PostFormat = "text" | "audio";
+export type PostFormat = "text" | "audio" | "video";
 
 /**
  * How comments on a post are AI-moderated: inherit the space ruleset, use

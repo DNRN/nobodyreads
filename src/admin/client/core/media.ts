@@ -2,8 +2,17 @@ import type { EditorView } from "@codemirror/view";
 import { insertTextAtCursor } from "./toolbar.js";
 import { altFromName, imageMarkdown } from "../../../shared/image-markdown.js";
 
+/** What the media library takes. Audio and video are uploaded in posts of their own. */
+const ACCEPT = "image/*,.pdf";
+
+/** Markdown for a library file in a text: an image shows, anything else is a link to it. */
+function fileMarkdown(name: string, mimeType: string, url: string): string {
+  if (mimeType.startsWith("image/")) return imageMarkdown(altFromName(name), url);
+  return `[${name.replace(/[[\]\\]/g, "\\$&")}](${url})`;
+}
+
 /**
- * Upload a file and insert a markdown image link into the editor.
+ * Upload a file and insert it into the editor's text.
  * Shows a placeholder during upload, replaces it on success or removes it on error.
  */
 export async function uploadFile(
@@ -14,7 +23,7 @@ export async function uploadFile(
   const formData = new FormData();
   formData.append("file", file);
 
-  const placeholder = `![Uploading ${file.name}...]()`;
+  const placeholder = `[Uploading ${file.name}...]()`;
   insertTextAtCursor(view, placeholder);
 
   try {
@@ -24,11 +33,11 @@ export async function uploadFile(
       body: formData,
     });
 
-    if (!resp.ok) throw new Error("Upload failed");
-    const data = await resp.json();
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok) throw new Error(data?.error ?? `Upload failed (${resp.status})`);
 
     const content = view.state.doc.toString();
-    const md = imageMarkdown(altFromName(file.name), data.url);
+    const md = fileMarkdown(file.name, file.type, data.url);
     const idx = content.indexOf(placeholder);
     if (idx !== -1) {
       view.dispatch({
@@ -43,7 +52,7 @@ export async function uploadFile(
         changes: { from: idx, to: idx + placeholder.length, insert: "" },
       });
     }
-    alert("Image upload failed: " + (err instanceof Error ? err.message : String(err)));
+    alert(err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -54,7 +63,7 @@ export function openFilePicker(
 ): void {
   const fileInput = document.createElement("input");
   fileInput.type = "file";
-  fileInput.accept = "image/*,video/*,audio/*,.pdf";
+  fileInput.accept = ACCEPT;
   fileInput.addEventListener("change", () => {
     if (fileInput.files && fileInput.files.length > 0) {
       for (const file of fileInput.files) {
@@ -82,11 +91,8 @@ export function attachDragDrop(
   dom.addEventListener("drop", (e) => {
     if (!e.dataTransfer || !e.dataTransfer.files.length) return;
     const files = Array.from(e.dataTransfer.files);
-    const mediaFiles = files.filter((f) =>
-      f.type.startsWith("image/") ||
-      f.type.startsWith("video/") ||
-      f.type.startsWith("audio/") ||
-      f.type === "application/pdf"
+    const mediaFiles = files.filter(
+      (f) => f.type.startsWith("image/") || f.type === "application/pdf"
     );
     if (mediaFiles.length === 0) return;
     e.preventDefault();
@@ -153,7 +159,7 @@ export function createMediaModal(options: MediaModalOptions): {
     el.querySelector(".media-modal-upload-btn")!.addEventListener("click", () => {
       const fileInput = document.createElement("input");
       fileInput.type = "file";
-      fileInput.accept = "image/*,video/*,audio/*,.pdf";
+      fileInput.accept = ACCEPT;
       fileInput.addEventListener("change", async () => {
         if (fileInput.files && fileInput.files.length > 0) {
           for (const file of fileInput.files) {
@@ -193,7 +199,9 @@ export function createMediaModal(options: MediaModalOptions): {
         headers: { Accept: "application/json" },
       });
       if (!resp.ok) throw new Error("Failed to load media");
-      const items: Array<{ url: string; originalName: string; mimeType?: string }> = await resp.json();
+      const all: Array<{ url: string; originalName: string; mimeType: string }> = await resp.json();
+      // Audio and video play in posts of their own, never inside a text.
+      const items = all.filter((item) => !/^(audio|video)\//.test(item.mimeType));
 
       loading.style.display = "none";
 
@@ -210,20 +218,20 @@ export function createMediaModal(options: MediaModalOptions): {
         card.className = "media-modal-card";
         card.title = item.originalName;
 
-        const isImg = item.mimeType && item.mimeType.startsWith("image/");
+        const isImg = item.mimeType.startsWith("image/");
 
         card.innerHTML = `
           <div class="media-modal-card-preview">
             ${isImg
               ? `<img src="${item.url}" alt="${item.originalName}" loading="lazy" />`
-              : `<span class="media-modal-card-type">${item.mimeType ? item.mimeType.split("/")[0] : "file"}</span>`
+              : `<span class="media-modal-card-type">${item.mimeType.split("/")[0]}</span>`
             }
           </div>
           <span class="media-modal-card-name">${item.originalName}</span>
         `;
 
         card.addEventListener("click", () => {
-          insertTextAtCursor(view, imageMarkdown(altFromName(item.originalName), item.url));
+          insertTextAtCursor(view, fileMarkdown(item.originalName, item.mimeType, item.url));
           close();
         });
 

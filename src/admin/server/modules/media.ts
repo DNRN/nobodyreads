@@ -1,16 +1,16 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { extname } from "node:path";
-import {
-  insertMedia,
-  listMedia,
-  getMediaById,
-  deleteMediaRecord,
-} from "../../../content/db.js";
+import { insertMedia, listMedia } from "../../../content/db.js";
+import { POST_FORMATS } from "../../../content/formats.js";
+import { deleteMedia, getMediaProgress } from "../../../media/video-processing.js";
 import { resolveEffectiveComfyConfig, isComfyConfigured } from "../../../api/ai/comfy/config.js";
 import { generateImage } from "../../../api/ai/generate-image.js";
 import { recordImageGeneration } from "../../../api/ai/metering.js";
-import { fireMediaUploaded, type AdminModuleContext } from "./types.js";
+import { fireMediaUploaded, resolveOfferedFormats, type AdminModuleContext } from "./types.js";
+
+const AUDIO_EXTENSION = /^\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/;
+const VIDEO_EXTENSION = /^\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|mpe?g|m2ts|mts|3gp|ogv)$/;
 
 export function createMediaRoutes(ctx: AdminModuleContext): Hono {
   const { db, storage, tenantId, adminBase, comfy } = ctx;
@@ -35,18 +35,21 @@ export function createMediaRoutes(ctx: AdminModuleContext): Hono {
     const mediaId = randomUUID();
     const ext = extname(file.name).toLowerCase() || "";
 
-    // Audio only enters through the chunked upload session, which checks the
-    // bytes and records the duration an episode needs. Checked by extension
-    // too: a browser's declared type is a guess, and drag-and-drop skips the
-    // file picker's filter.
-    if (file.type.startsWith("audio/") || /^\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/.test(ext)) {
-      return c.json(
-        {
-          error:
-            "Audio is uploaded in an audio episode (New post ▾ → Audio episode), where it is checked and timed.",
-        },
-        415
-      );
+    // Audio and video only enter through the chunked upload session, which
+    // checks the bytes, records what a post needs to know, and has a video
+    // made playable. Checked by extension too: a browser's declared type is a
+    // guess, and drag-and-drop skips the file picker's filter.
+    const isAudio = file.type.startsWith("audio/") || AUDIO_EXTENSION.test(ext);
+    if (isAudio || file.type.startsWith("video/") || VIDEO_EXTENSION.test(ext)) {
+      const format = isAudio ? "audio" : "video";
+      const subject = isAudio ? "Audio" : "Video";
+      const offered = await resolveOfferedFormats(ctx, c);
+      // Point at the create menu only when its entry is there.
+      const entry = offered.includes(format) && POST_FORMATS.find((f) => f.id === format);
+      const error = entry
+        ? `${subject} is uploaded in a post of its own (New post ▾ → ${entry.createLabel}), where it is checked and timed.`
+        : `${subject} can't be uploaded here.`;
+      return c.json({ error }, 415);
     }
 
     const storageKey = `${keyPrefix}${mediaId}${ext}`;
@@ -129,15 +132,17 @@ export function createMediaRoutes(ctx: AdminModuleContext): Hono {
     }
   });
 
-  app.post("/media/delete/:id", async (c) => {
-    const mediaId = c.req.param("id");
-    const m = await getMediaById(db, mediaId, tenantId, (k) =>
-      storage.url(k)
+  // How a video's processing is going, for the editor to poll. Under a path of
+  // its own because `/media/:id` would also match `/media/list`.
+  app.get("/media/:id/status", async (c) => {
+    const progress = await getMediaProgress(db, tenantId, c.req.param("id"), (key) =>
+      storage.url(key)
     );
-    if (m) {
-      await storage.delete(m.storageKey);
-      await deleteMediaRecord(db, mediaId, tenantId);
-    }
+    return progress ? c.json(progress) : c.json({ error: "No such file" }, 404);
+  });
+
+  app.post("/media/delete/:id", async (c) => {
+    await deleteMedia(db, storage, keyPrefix, tenantId, c.req.param("id"));
     return c.redirect(`${adminBase}/media`);
   });
 

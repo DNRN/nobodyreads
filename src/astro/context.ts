@@ -1,5 +1,6 @@
 import type { SiteContext } from "../render/context.js";
-import { PAGE_CREATE_HINT, POST_FORMATS } from "../content/formats.js";
+import type { PostFormat } from "../content/types.js";
+import { PAGE_CREATE_HINT, POST_FORMATS, type PostFormatSpec } from "../content/formats.js";
 
 /** User-facing nouns a host can localize without forking the admin. */
 export interface AdminVocabulary {
@@ -82,9 +83,20 @@ export interface NobodyreadsAdminContext {
   /** Host-supplied definition shown on the dashboard until the first published post. */
   dashboardIntro?: string;
   /**
-   * Formats the host has announced but the engine does not have yet. They show
-   * as "soon" notes after the first-run cards, and drop out once a format with
-   * the same id joins `POST_FORMATS` (ADR 0007).
+   * The post formats this site offers: what the create menu, the first-run
+   * cards and the editor's format switch show (ADR 0008). A post already in
+   * another format keeps it. Text is always offered. Defaults to text and
+   * audio: video needs a pipeline, which these pages can't see, so a host that
+   * has one names it here.
+   *
+   * Presentation only. The routes decide by `AdminRouterOptions.offeredFormats`:
+   * give both the same answer.
+   */
+  offeredFormats?: readonly PostFormat[];
+  /**
+   * Formats the host has announced but this site doesn't offer yet. They show
+   * as "soon" notes after the first-run cards, each until the site offers the
+   * format with its id and the real card takes over.
    */
   upcomingFormats?: AdminUpcomingFormat[];
   /** Host vocabulary for creator-facing copy. Defaults to `{ siteNoun: "site" }`. */
@@ -170,6 +182,7 @@ export function makeAdminContext(
     siteName: input.siteName,
     siteUrl: input.siteUrl,
     dashboardIntro: input.dashboardIntro,
+    offeredFormats: input.offeredFormats,
     upcomingFormats: input.upcomingFormats,
     vocabulary: input.vocabulary,
     homeUrl: input.homeUrl ?? adminBase,
@@ -301,6 +314,21 @@ function mostSpecificMatch(hrefs: string[], adminBase: string, at: AdminNavLocat
   return best;
 }
 
+// --- Offered formats ------------------------------------------------------
+
+/**
+ * The formats an author can choose on this site, in registry order. `current`
+ * is the format of the post being edited: it stays in that post's switch even
+ * when the site no longer offers it.
+ */
+export function offeredPostFormats(
+  ctx: Pick<NobodyreadsAdminContext, "offeredFormats">,
+  current: PostFormat = "text"
+): PostFormatSpec[] {
+  const offered = ctx.offeredFormats ?? ["text", "audio"];
+  return POST_FORMATS.filter((f) => f.id === "text" || f.id === current || offered.includes(f.id));
+}
+
 // --- Create menu ----------------------------------------------------------
 
 export interface AdminCreateItem {
@@ -315,13 +343,13 @@ export interface AdminCreateItem {
 
 /**
  * The sidebar's "New post" split button: `primary` is the main click (a text
- * post); `items` fill its ▾ menu — every post format, then the rest.
+ * post); `items` fill its ▾ menu — every format the site offers, then the rest.
  */
 export function buildCreateMenu(
-  ctx: Pick<NobodyreadsAdminContext, "adminBase" | "editorBase" | "vocabulary">
+  ctx: Pick<NobodyreadsAdminContext, "adminBase" | "editorBase" | "vocabulary" | "offeredFormats">
 ): { primary: AdminCreateItem; items: AdminCreateItem[] } {
   const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
-  const formats: AdminCreateItem[] = POST_FORMATS.map((f) => ({
+  const formats: AdminCreateItem[] = offeredPostFormats(ctx).map((f) => ({
     id: f.id,
     label: f.createLabel,
     hint: f.createHint(siteNoun),
@@ -355,7 +383,7 @@ function formatCreateHref(editorBase: string, id: string): string {
 
 // --- First-run cards ------------------------------------------------------
 
-/** A post format the host has announced but the engine does not have yet. */
+/** A post format the host has announced but this site does not offer yet. */
 export interface AdminUpcomingFormat {
   /** The id the format will have in `POST_FORMATS`, e.g. "video". */
   id: string;
@@ -376,22 +404,23 @@ export interface AdminStartCard {
 
 /**
  * The dashboard's ways to start before anything is published (ADR 0007): one
- * card per post format, then the host's upcoming formats the engine lacks.
+ * card per format the site offers, then the host's upcoming ones without a
+ * card of their own.
  */
 export function buildStartCards(
-  ctx: Pick<NobodyreadsAdminContext, "editorBase" | "vocabulary" | "upcomingFormats">
+  ctx: Pick<NobodyreadsAdminContext, "editorBase" | "vocabulary" | "offeredFormats" | "upcomingFormats">
 ): AdminStartCard[] {
   const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
-  const known = new Set<string>(POST_FORMATS.map((f) => f.id));
+  const offered = offeredPostFormats(ctx);
   return [
-    ...POST_FORMATS.map((f) => ({
+    ...offered.map((f) => ({
       id: f.id,
       label: f.startLabel,
       hint: f.createHint(siteNoun),
       href: formatCreateHref(ctx.editorBase, f.id),
     })),
     ...(ctx.upcomingFormats ?? [])
-      .filter((format) => !known.has(format.id))
+      .filter((upcoming) => !offered.some((f) => f.id === upcoming.id))
       .map(({ id, label, hint }) => ({ id, label, hint })),
   ];
 }

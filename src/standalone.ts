@@ -13,6 +13,7 @@ import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import { streamSSE } from "hono/streaming";
 import { initDb } from "./shared/db.js";
 import { createMediaStorage, type LocalMediaStorage } from "./media/storage.js";
+import { passthroughVideoPipeline } from "./media/video-passthrough.js";
 import { createBlogApiRoutes } from "./content/routes.js";
 import { createAiApiRoutes } from "./api/ai/ai.routes.js";
 import { resolveAiProviderConfig, resolveImportAiConfig, resolveModerationAiConfig } from "./api/ai/config.js";
@@ -360,6 +361,8 @@ async function start() {
 			ai: resolveAiProviderConfig(),
 			importAi: resolveImportAiConfig(),
 			comfy: resolvePlatformComfyConfig(),
+			// No transcoder is assumed here, so videos have to play as uploaded.
+			videoPipeline: passthroughVideoPipeline({ db, storage }),
 		}),
 	);
 	app.route("/admin", createSubscriptionAdminRoutes({ db }));

@@ -56,7 +56,10 @@ beforeEach(async () => {
   );
 });
 
-function mount(email?: AdminModuleContext["email"]): Hono {
+function mount(
+  email?: AdminModuleContext["email"],
+  offeredFormats?: AdminModuleContext["offeredFormats"],
+): Hono {
   const ctx = {
     db: t.db,
     tenantId: TENANT,
@@ -64,6 +67,7 @@ function mount(email?: AdminModuleContext["email"]): Hono {
     adminBase: "/admin",
     editorBase: "/admin/editor",
     email,
+    offeredFormats,
   } satisfies AdminModuleContext;
   const app = new Hono();
   app.route("/", createContentRoutes(ctx));
@@ -195,6 +199,37 @@ describe("saving an episode", () => {
     );
 
     expect((await getPageById(t.db, id, TENANT))!.episode).toBeNull();
+  });
+});
+
+describe("a format the site doesn't offer", () => {
+  const textOnly = () => mount(undefined, () => ["text"]);
+  const episode = { content_type: "audio", audio_media_id: "m-audio" };
+
+  it("cannot be taken up, by a new post or an existing one", async () => {
+    const app = textOnly();
+    const id = await savedId(await save(app, { content_type: "post" }));
+
+    for (const res of [await save(app, { ...episode, slug: "new" }), await save(app, { id, ...episode })]) {
+      expect(res.status).toBe(400);
+      expect(Failed.parse(await res.json()).error).toMatch(/Audio posts aren't available/);
+    }
+    expect((await getPageById(t.db, id, TENANT))!.format).toBe("text");
+  });
+
+  it("is kept by a post already in it, which still saves, publishes and can leave it", async () => {
+    const id = await savedId(await save(mount(), episode));
+    const app = textOnly();
+
+    await savedId(await save(app, { id, ...episode, title: "Renamed", published: "on" }));
+    expect(await getPageById(t.db, id, TENANT)).toMatchObject({
+      title: "Renamed",
+      published: true,
+      episode: { audioMediaId: "m-audio" },
+    });
+
+    await savedId(await save(app, { id, content_type: "post", published: "on" }));
+    expect((await save(app, { id, ...episode, published: "on" })).status).toBe(400);
   });
 });
 

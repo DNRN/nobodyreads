@@ -1,4 +1,4 @@
-import { and, eq, lt, count } from "drizzle-orm";
+import { and, asc, eq, lt } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { Database } from "../../db/index.js";
 import { composeRoundKeys, type MediaStorage } from "../storage.js";
@@ -13,6 +13,9 @@ export const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
 
 /** Default largest accepted audio file. */
 export const DEFAULT_MAX_UPLOAD_BYTES = 500_000_000;
+
+/** Default largest accepted video: about half an hour of a phone's 1080p. */
+export const DEFAULT_MAX_VIDEO_UPLOAD_BYTES = 2_000_000_000;
 
 /** Sessions older than this are swept, parts and all. */
 export const UPLOAD_SESSION_TTL_SECONDS = 24 * 60 * 60;
@@ -82,18 +85,20 @@ export async function recordPart(
     .onConflictDoNothing();
 }
 
-export async function countReceivedParts(
+/** Numbers of the parts that have arrived, in order. */
+export async function listReceivedParts(
   db: Database,
   tenantId: string,
   sessionId: string,
-): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
+): Promise<number[]> {
+  const rows = await db
+    .select({ n: uploadSessionPart.partNumber })
     .from(uploadSessionPart)
     .where(
       and(eq(uploadSessionPart.sessionId, sessionId), eq(uploadSessionPart.tenantId, tenantId)),
-    );
-  return row?.n ?? 0;
+    )
+    .orderBy(asc(uploadSessionPart.partNumber));
+  return rows.map((r) => r.n);
 }
 
 /**

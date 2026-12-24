@@ -29,6 +29,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
       siteBase: "/",
       loginHref: LOGIN_PATH,
       aiEnabled: !!process.env.OPENAI_API_KEY,
+      // The server always has a video pipeline (see src/standalone.ts).
+      offeredFormats: ["text", "audio", "video"],
     });
   return next();
 });

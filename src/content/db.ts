@@ -1,6 +1,7 @@
 import { eq, and, desc, asc, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { page, pageRedirect, contentView } from "./schema.js";
 import { media } from "../media/schema.js";
+import { mediaStatus } from "../media/video-processing.js";
 import { getRawClient } from "../shared/db.js";
 import { validateCustomQuery } from "./custom-view-sql.js";
 import { formatFromContentType, postFormat } from "./formats.js";
@@ -19,6 +20,7 @@ import type {
   PostListViewConfig,
   CustomViewConfig,
   Media,
+  MediaRole,
   PodcastEpisode,
 } from "./types.js";
 
@@ -870,6 +872,10 @@ function toMedia(row: MediaRow, urlFn: (key: string) => string): Media {
     mimeType: row.mimeType,
     size: row.size,
     durationSeconds: row.durationSeconds ?? null,
+    width: row.width ?? null,
+    height: row.height ?? null,
+    ...mediaStatus(row),
+    role: (row.role as MediaRole | null) ?? null,
     createdAt: row.createdAt,
     url: urlFn(row.storageKey),
   };
@@ -899,7 +905,10 @@ export async function insertMedia(
   });
 }
 
-/** List all media for a tenant, newest first. */
+/**
+ * List a tenant's media library, newest first. Files a pipeline made from a
+ * video are left out: they are that video, and go when it does.
+ */
 export async function listMedia(
   db: Database,
   tenantId: string,
@@ -908,7 +917,7 @@ export async function listMedia(
   const rows = await db
     .select()
     .from(media)
-    .where(eq(media.tenantId, tenantId))
+    .where(and(eq(media.tenantId, tenantId), isNull(media.sourceMediaId)))
     .orderBy(desc(media.createdAt));
   return rows.map((row) => toMedia(row, urlFn));
 }

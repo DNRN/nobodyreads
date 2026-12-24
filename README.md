@@ -375,6 +375,8 @@ serve({ fetch: app.fetch, port: 3000 });
 
 **Media storage**: `createMediaStorage`, `loadStorageConfig`, `LocalMediaStorage`, `GcsMediaStorage`, `S3MediaStorage`
 
+**Video processing**: `passthroughVideoPipeline`, `completeVideoProcessing`, `failVideoProcessing`, `mediaStatus`, `videoDerivedKeys`
+
 **Email**: `isEmailEnabled`, `createEmailProvider`, `registerEmailProvider`, `loadEmailConfig`, `listAllSubscribers`, `countSubscribers`
 
 **Editor auth**: `editorRequiresAuth`, `isAuthenticatedRequest`, `buildSessionCookie`, `verifyEditorPassword`
@@ -395,7 +397,7 @@ nobodyreads/
 │   ├── content/              # Plot API routes, rendering, content DB queries
 │   ├── db/                   # Drizzle schema, Zod validation
 │   ├── editor/               # Admin routes, auth, browser editor bundles
-│   ├── media/                # Media storage backends (local, GCS, S3)
+│   ├── media/                # Storage backends (local, GCS, S3), chunked uploads, video processing
 │   ├── shared/               # DB init, HTTP helpers, SEO, site settings/template
 │   ├── subscription/         # Email subscription routes and DB
 │   └── template/             # Theme tokens, CSS/HTML generation, section components

@@ -79,6 +79,14 @@ async function migrateColumns(client: Client): Promise<void> {
     "ALTER TABLE page ADD COLUMN audio_media_id TEXT",
     "ALTER TABLE page ADD COLUMN episode_number INTEGER",
     "ALTER TABLE page ADD COLUMN season_number INTEGER",
+    "ALTER TABLE media ADD COLUMN status TEXT NOT NULL DEFAULT 'ready'",
+    "ALTER TABLE media ADD COLUMN failure_reason TEXT",
+    "ALTER TABLE media ADD COLUMN width INTEGER",
+    "ALTER TABLE media ADD COLUMN height INTEGER",
+    "ALTER TABLE media ADD COLUMN source_media_id TEXT",
+    "ALTER TABLE media ADD COLUMN role TEXT",
+    "ALTER TABLE media ADD COLUMN processing_run TEXT",
+    "ALTER TABLE media ADD COLUMN processing_deadline INTEGER",
   ];
   for (const sql of migrations) {
     try {

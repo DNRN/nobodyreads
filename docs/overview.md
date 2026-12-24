@@ -91,7 +91,7 @@ src/
     server/             # Hono admin route factories (content, views, theme, media, auth)
     client/             # Browser editor bundles (CodeMirror 6), built to public/
   subscription/         # Email subscribers + notification routes
-  media/                # Storage abstraction (local, GCS, S3)
+  media/                # Storage backends (local, GCS, S3), chunked uploads, video processing
   template/             # Site template: design tokens, section components, CSS/HTML generation
   shared/               # DB init, HTTP helpers, SEO, site settings, site template revisions
   astro/                # Astro integration + admin context types
@@ -142,7 +142,8 @@ SQLite via Drizzle ORM and `@libsql/client`. Schema is in `schema.sql` and mirro
 | `site_template` | Current site template JSON + pointer to active revision |
 | `site_template_revision` | Append-only template history |
 | `site_settings` | Key-value settings per tenant (site name, logo, favicon, discoverability, etc.) |
-| `media` | Uploaded file metadata (storage key, mime, size) |
+| `media` | Uploaded files (storage key, type, size, duration). A post's video also carries its processing state here, and the files made from it are rows of their own (`source_media_id`, `role`) |
+| `upload_session`, `upload_session_part` | Large uploads in progress |
 | `subscriber` | Email subscription list with verification tokens |
 
 All content tables carry a `tenant_id` column (default `_default`) so the same schema supports multi-tenant hosts.

@@ -133,6 +133,19 @@ CREATE TABLE IF NOT EXISTS media (
   -- Whole seconds from the file's own headers; NULL for non-time media.
   duration_seconds INTEGER,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  -- Video processing (ADR 0008). No CHECKs, same reason as page.access_tier.
+  -- status: 'ready' | 'processing' | 'failed'; a row still 'processing' past
+  -- processing_deadline (epoch seconds) reads as failed.
+  -- role: NULL = library file | 'source' = a post's uploaded video |
+  -- 'playback', 'poster' = made from source_media_id, and deleted with it.
+  status              TEXT NOT NULL DEFAULT 'ready',
+  failure_reason      TEXT,
+  width               INTEGER,
+  height              INTEGER,
+  source_media_id     TEXT,
+  role                TEXT,
+  processing_run      TEXT,
+  processing_deadline INTEGER,
   PRIMARY KEY (media_id, tenant_id)
 );
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Hono } from "hono";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -11,7 +11,10 @@ import { createTestDb, type TestDb } from "../../../test/db.js";
 import { LocalMediaStorage } from "../../../media/storage.js";
 import { uploadSession } from "../../../media/schema.js";
 import { UPLOAD_CHUNK_BYTES } from "../../../media/upload/session.js";
+import { passthroughVideoPipeline } from "../../../media/video-passthrough.js";
+import type { VideoPipeline, VideoProcessingEvent } from "../../../media/video-processing.js";
 import { listMedia } from "../../../content/db.js";
+import type { PostFormat } from "../../../content/types.js";
 import { createUploadSessionRoutes } from "./upload-sessions.js";
 import type { AdminModuleContext, MediaUploadedEvent } from "./types.js";
 
@@ -62,6 +65,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -232,11 +236,12 @@ describe("chunked upload sessions", () => {
   });
 
   it("refuses a file over the configured cap", async () => {
-    const app = mount({ maxUploadBytes: 1000 });
+    const app = mount({ maxUploadBytes: 1_000_000 });
 
-    const res = await start(app, { filename: "a.wav", mimeType: "audio/wav", size: 1001 });
+    const res = await start(app, { filename: "a.wav", mimeType: "audio/wav", size: 1_000_001 });
 
     expect(res.status).toBe(413);
+    expect(Failed.parse(await res.json()).error).toContain("1 MB");
   });
 
   it("refuses a file the storage backend could not assemble", async () => {
@@ -281,5 +286,205 @@ describe("chunked upload sessions", () => {
 
     expect(await readdir(partsDir(old.sessionId))).toEqual([]);
     expect((await putPart(app, old.sessionId, 0, file)).status).toBe(404);
+  });
+
+  it("tells a client that comes back which parts it still has to send", async () => {
+    const app = mount();
+    const file = makeWav(UPLOAD_CHUNK_BYTES * 2 + 1000);
+    const { sessionId } = await startWav(app, file);
+    await putPart(app, sessionId, 2, file.subarray(UPLOAD_CHUNK_BYTES * 2));
+    await putPart(app, sessionId, 0, file.subarray(0, UPLOAD_CHUNK_BYTES));
+
+    const res = await app.request(`/media/upload-session/${sessionId}`);
+
+    expect(await res.json()).toEqual({
+      sessionId,
+      chunkBytes: UPLOAD_CHUNK_BYTES,
+      partCount: 3,
+      receivedParts: [0, 2],
+    });
+    expect((await app.request("/media/upload-session/unknown")).status).toBe(404);
+  });
+});
+
+/**
+ * Video takes the same road as audio up to `complete`, then belongs to the
+ * host's pipeline. Which sites offer it is the host's call, per request.
+ */
+describe("video uploads", () => {
+  const fixture = (name: string) =>
+    readFile(join(import.meta.dirname, "../../../media/upload/fixtures", name));
+
+  const Refused = Failed.extend({ maxUploadBytes: z.number().optional() });
+  const Video = z.object({
+    id: z.string(),
+    mimeType: z.string(),
+    status: z.enum(["ready", "processing", "failed"]),
+    failureReason: z.string().nullable(),
+    width: z.number(),
+    height: z.number(),
+    durationSeconds: z.number(),
+  });
+
+  /** A pipeline that takes everything and remembers what it was handed. */
+  function recorder(overrides: Partial<VideoPipeline> = {}) {
+    const started: VideoProcessingEvent[] = [];
+    const pipeline: VideoPipeline = {
+      accept: () => ({ ok: true }),
+      start: (event) => void started.push(event),
+      ...overrides,
+    };
+    return { started, pipeline };
+  }
+
+  async function uploadVideo(app: Hono, name: string, mimeType: string) {
+    const file = await fixture(name);
+    const res = await start(app, { filename: name, mimeType, size: file.length });
+    expect(res.status).toBe(201);
+    const { sessionId } = Started.parse(await res.json());
+    expect((await putPart(app, sessionId, 0, file)).status).toBe(200);
+    return { sessionId, file };
+  }
+
+  it("stores a playable MOV as MP4, ready at once with the passthrough pipeline", async () => {
+    const app = mount({ videoPipeline: passthroughVideoPipeline({ db: t.db, storage }) });
+    const { sessionId, file } = await uploadVideo(app, "portrait.mov", "video/quicktime");
+
+    const res = await complete(app, sessionId);
+
+    expect(res.status).toBe(201);
+    const video = Video.parse(await res.json());
+    expect(video).toMatchObject({
+      status: "ready", mimeType: "video/mp4", width: 54, height: 96, durationSeconds: 3,
+    });
+    const [stored] = await listMedia(t.db, TENANT, (k) => k);
+    expect(stored).toMatchObject({ id: video.id, role: "source", originalName: "portrait.mov" });
+    expect(stored.storageKey).toBe(`tenants/t1/${video.id}.mp4`);
+    expect((await readFile(join(dir, stored.storageKey))).equals(file)).toBe(true);
+    expect(existsSync(partsDir(sessionId))).toBe(false);
+  });
+
+  it("hands the video to the pipeline once, stored and described, and answers while it works", async () => {
+    const { started, pipeline } = recorder();
+    const app = mount({ videoPipeline: pipeline });
+    const { sessionId } = await uploadVideo(app, "hevc.mov", "video/quicktime");
+
+    const [a, b] = await Promise.all([complete(app, sessionId), complete(app, sessionId)]);
+
+    const won = a.status === 201 ? a : b;
+    const video = Video.parse(await won.json());
+    expect(video.status).toBe("processing");
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({
+      tenantId: TENANT,
+      mediaId: video.id,
+      keyPrefix: "tenants/t1/",
+      probe: { container: "quicktime", videoCodec: "hevc" },
+    });
+    expect(existsSync(join(dir, started[0].storageKey))).toBe(true);
+    await setImmediate();
+    expect(events).toHaveLength(1);
+  });
+
+  it("keeps the upload but says so when processing can't start", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { pipeline } = recorder({
+      start: () => {
+        throw new Error("no permission to run the job");
+      },
+    });
+    const app = mount({ videoPipeline: pipeline });
+    const { sessionId } = await uploadVideo(app, "hevc.mov", "video/quicktime");
+
+    const video = Video.parse(await (await complete(app, sessionId)).json());
+
+    expect(video).toMatchObject({
+      status: "failed",
+      failureReason: "We couldn't start processing this video.",
+    });
+  });
+
+  it("passes on the pipeline's refusal, and stores nothing", async () => {
+    const app = mount({ videoPipeline: passthroughVideoPipeline({ db: t.db, storage }) });
+    const { sessionId } = await uploadVideo(app, "hevc.mov", "video/quicktime");
+
+    const res = await complete(app, sessionId);
+
+    expect(res.status).toBe(422);
+    expect(Refused.parse(await res.json()).error).toContain("Most Compatible");
+    expect(await listMedia(t.db, TENANT, (k) => k)).toEqual([]);
+    expect(await readdir(join(dir, "tenants/t1"))).toEqual(["upload-sessions"]);
+    expect(await readdir(partsDir(sessionId))).toEqual([]);
+  });
+
+  it("keeps the parts when storage fails during the check, so finishing can be tried again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = mount({ videoPipeline: recorder().pipeline });
+    const { sessionId } = await uploadVideo(app, "hevc.mov", "video/quicktime");
+    const outage = vi.spyOn(storage, "openRead").mockRejectedValue(new Error("503"));
+
+    expect((await complete(app, sessionId)).status).toBe(502);
+    outage.mockRestore();
+
+    expect((await complete(app, sessionId)).status).toBe(201);
+  });
+
+  it("has a cap of its own", async () => {
+    const app = mount({
+      videoPipeline: recorder().pipeline,
+      maxUploadBytes: 1_000_000,
+      maxVideoUploadBytes: 2_000_000_000,
+    });
+    const begin = (size: number) => start(app, { filename: "a.mp4", mimeType: "video/mp4", size });
+
+    expect((await begin(2_000_000_000)).status).toBe(201);
+    const res = await begin(2_000_000_001);
+    expect(res.status).toBe(413);
+    expect(Refused.parse(await res.json())).toEqual({
+      error: "This file is larger than the 2 GB limit.",
+      maxUploadBytes: 2_000_000_000,
+    });
+  });
+
+  it("refuses a video the storage backend could not assemble", async () => {
+    const oneParter = Object.assign(new LocalMediaStorage(dir), { maxParts: 1 });
+    const app = mount({ videoPipeline: recorder().pipeline, storage: oneParter });
+
+    const res = await start(app, {
+      filename: "a.mp4", mimeType: "video/mp4", size: UPLOAD_CHUNK_BYTES + 1,
+    });
+
+    expect(res.status).toBe(413);
+  });
+
+  it("takes an MKV the browser had no type for", async () => {
+    const app = mount({ videoPipeline: recorder().pipeline });
+    const { sessionId } = await uploadVideo(app, "h264.mkv", "");
+
+    expect(Video.parse(await (await complete(app, sessionId)).json()).mimeType).toBe("video/x-matroska");
+  });
+
+  it("is refused without a pipeline, even when the host offers it", async () => {
+    const app = mount({ offeredFormats: () => ["text", "audio", "video"] });
+
+    const res = await start(app, { filename: "a.mp4", mimeType: "video/mp4", size: 100 });
+
+    expect(res.status).toBe(415);
+    // Nor does it suggest another kind of video.
+    expect(Refused.parse(await res.json()).error).not.toMatch(/mov|webm/);
+  });
+
+  it("asks the host on every request which formats the site offers", async () => {
+    let offered: PostFormat[] = ["text", "audio"];
+    const app = mount({ videoPipeline: recorder().pipeline, offeredFormats: async () => offered });
+    const video = { filename: "a.mp4", mimeType: "video/mp4", size: 100 };
+    const audio = { filename: "a.wav", mimeType: "audio/wav", size: 100 };
+    expect((await start(app, video)).status).toBe(415);
+    expect((await start(app, audio)).status).toBe(201);
+
+    offered = ["text", "video"];
+
+    expect((await start(app, video)).status).toBe(201);
+    expect((await start(app, audio)).status).toBe(415);
   });
 });

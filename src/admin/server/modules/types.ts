@@ -1,8 +1,10 @@
+import type { Context } from "hono";
 import type { Database } from "../../../db/index.js";
 import type { MediaStorage } from "../../../media/storage.js";
+import type { VideoPipeline } from "../../../media/video-processing.js";
 import type { EmailResolvable } from "../../../subscription/email.js";
 import type { ComfyProviderConfig } from "../../../api/ai/comfy/config.js";
-import type { PageKind } from "../../../content/types.js";
+import type { PageKind, PostFormat } from "../../../content/types.js";
 
 /** AI backend an {@link AiProviderConfig} targets. */
 export type AiProvider = "openai-compatible" | "anthropic" | "gemini" | "local";
@@ -76,8 +78,16 @@ export interface AdminModuleContext {
   editorBase: string;
   /** Prefix prepended to generated media storage keys (e.g. per-tenant folder). */
   keyPrefix?: string;
-  /** Largest file a chunked upload session accepts, in bytes. */
+  /** Largest audio file a chunked upload session accepts, in bytes. */
   maxUploadBytes?: number;
+  /** Largest video a chunked upload session accepts, in bytes. */
+  maxVideoUploadBytes?: number;
+  /** Processes uploaded videos. Without one no site offers video. */
+  videoPipeline?: VideoPipeline;
+  /** How long a video may take to process, in milliseconds. */
+  videoProcessingLimitMs?: number;
+  /** The post formats this request's site offers; read it with `resolveOfferedFormats`. */
+  offeredFormats?: (c: Context) => readonly PostFormat[] | Promise<readonly PostFormat[]>;
   /** Email provider/config for publish notifications. Falls back to file config. */
   email?: EmailResolvable;
   /** Absolute base URL used in notification emails. */
@@ -108,6 +118,18 @@ export interface AdminModuleContext {
    * errors are logged and swallowed, so invalidation can never fail a save.
    */
   onSiteSettingsChanged?: (tenantId: string) => void | Promise<void>;
+}
+
+/**
+ * The post formats the site behind this request offers. Text always is one;
+ * video never is without a pipeline to process it, whatever the host says.
+ */
+export async function resolveOfferedFormats(
+  ctx: AdminModuleContext,
+  c: Context,
+): Promise<PostFormat[]> {
+  const offered: readonly PostFormat[] = (await ctx.offeredFormats?.(c)) ?? ["audio", "video"];
+  return ["text", ...offered.filter((f) => f !== "text" && (f !== "video" || ctx.videoPipeline))];
 }
 
 /** Fire-and-forget: tell the host this tenant's site_settings just changed. */

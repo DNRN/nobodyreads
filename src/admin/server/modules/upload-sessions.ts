@@ -6,23 +6,32 @@ import { z } from "zod";
 import { insertMedia } from "../../../content/db.js";
 import type { MediaStorage } from "../../../media/storage.js";
 import { normalizeAudioMime, probeAudio } from "../../../media/upload/audio.js";
+import { uploadedParts } from "../../../media/upload/bytes.js";
 import {
   DEFAULT_MAX_UPLOAD_BYTES,
+  DEFAULT_MAX_VIDEO_UPLOAD_BYTES,
   UPLOAD_CHUNK_BYTES,
   UPLOAD_SESSION_TTL_SECONDS,
   claimSession,
-  countReceivedParts,
   createUploadSession,
   deleteSessionRows,
   discardSession,
   getOpenSession,
+  listReceivedParts,
   partCount,
   partKey,
   recordPart,
   releaseSession,
   discardUploadSessions,
+  type UploadSession,
 } from "../../../media/upload/session.js";
-import { fireMediaUploaded, type AdminModuleContext } from "./types.js";
+import { normalizeVideoMime, probeVideo, type VideoProbe } from "../../../media/upload/video.js";
+import {
+  DEFAULT_VIDEO_PROCESSING_LIMIT_MS,
+  beginVideoProcessing,
+  getMediaProgress,
+} from "../../../media/video-processing.js";
+import { fireMediaUploaded, resolveOfferedFormats, type AdminModuleContext } from "./types.js";
 
 const createSessionSchema = z.object({
   filename: z.string().trim().min(1).max(255),
@@ -30,30 +39,70 @@ const createSessionSchema = z.object({
   size: z.number().int().positive(),
 });
 
+/** What an upload turned out to be, from its own bytes. */
+type CheckedUpload =
+  | {
+      ok: true;
+      type: { mimeType: string; ext: string };
+      durationSeconds: number | null;
+      /** Set for a video, which goes on to the pipeline. */
+      video?: VideoProbe;
+    }
+  | { ok: false; reason: string };
+
+/** "2 GB", "500 MB": decimal units, as a file manager shows them. */
+function formatBytes(bytes: number): string {
+  return bytes >= 1e9 ? `${Number((bytes / 1e9).toFixed(1))} GB` : `${Math.round(bytes / 1e6)} MB`;
+}
+
 /**
  * Chunked uploads for files too large for one request (see
  * `docs/adr/0001-chunked-uploads-through-the-app.md`):
  *
  *   POST   /media/upload-session                 { filename, mimeType, size }
  *   PUT    /media/upload-session/:id/parts/:n    raw bytes, exactly the part's size
+ *   GET    /media/upload-session/:id             which parts have arrived
  *   POST   /media/upload-session/:id/complete    → the new media item
  *   DELETE /media/upload-session/:id             abort
  *
  * Parts are numbered from 0. Every part but the last is `chunkBytes` long.
  * Re-sending a part is safe, so a client retries a failed PUT by sending it
- * again. Nothing reaches the media library until `complete` has checked the
- * bytes against what was declared.
+ * again, and resumes after a reload by sending what GET says is missing.
+ * Nothing reaches the media library until `complete` has checked the bytes
+ * against what was declared.
  *
- * Audio only for now; the accepted set grows with the content types that need
- * large files.
+ * Takes the media of the formats the site offers: audio, and video, which
+ * `complete` hands to the host's pipeline (ADR 0008). A video's `complete`
+ * answers as soon as processing has started; `/media/:id/status` tells how it
+ * goes from there.
  */
 export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
-  const { db, storage, tenantId } = ctx;
+  const { db, storage, tenantId, videoPipeline } = ctx;
   const keyPrefix = ctx.keyPrefix ?? "";
-  const maxUploadBytes = ctx.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const app = new Hono();
 
   if (!storage) return app;
+
+  /**
+   * What the uploaded parts really are, before the file exists at any public
+   * key. Throws when they can't be read.
+   */
+  const checkUpload = async (
+    session: UploadSession,
+    keys: readonly string[],
+  ): Promise<CheckedUpload> => {
+    // The session stores a normalized type, so exactly one of the two knows it.
+    const audio = normalizeAudioMime(session.mimeType);
+    if (audio) return probeAudio(readPartsInOrder(storage, keys), session.size, audio);
+
+    const declared = normalizeVideoMime(session.mimeType);
+    if (!declared || !videoPipeline) return { ok: false, reason: "Video can't be uploaded here." };
+    const parts = uploadedParts(storage, keys, session.chunkBytes, session.size);
+    const probe = await probeVideo(parts, declared);
+    if (!probe.ok) return probe;
+    const verdict = await videoPipeline.accept(probe.video);
+    return verdict.ok ? { ...probe, durationSeconds: probe.video.durationSeconds } : verdict;
+  };
 
   app.post("/media/upload-session", async (c) => {
     const parsed = createSessionSchema.safeParse(await c.req.json().catch(() => null));
@@ -62,17 +111,31 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
     }
     const { filename, mimeType, size } = parsed.data;
 
-    const type = normalizeAudioMime(mimeType);
+    const offered = await resolveOfferedFormats(ctx, c);
+    const audio = offered.includes("audio") ? normalizeAudioMime(mimeType) : null;
+    const video = offered.includes("video") ? normalizeVideoMime(mimeType, filename) : null;
+    const type = audio ?? video;
     if (!type) {
-      return c.json({ error: `Unsupported file type: ${mimeType}. Upload mp3, m4a, ogg or wav.` }, 415);
+      const accepted = [
+        ...(offered.includes("audio") ? ["mp3", "m4a", "ogg", "wav"] : []),
+        ...(offered.includes("video") ? ["mp4", "mov", "m4v", "webm", "mkv"] : []),
+      ];
+      const hint = accepted.length > 0 ? ` Upload one of these: ${accepted.join(", ")}.` : "";
+      return c.json({ error: `Unsupported file type: ${mimeType || filename}.${hint}` }, 415);
     }
+    const maxUploadBytes = audio
+      ? (ctx.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES)
+      : (ctx.maxVideoUploadBytes ?? DEFAULT_MAX_VIDEO_UPLOAD_BYTES);
     if (size > maxUploadBytes) {
-      return c.json({ error: `File is larger than the ${maxUploadBytes}-byte limit`, maxUploadBytes }, 413);
+      return c.json(
+        { error: `This file is larger than the ${formatBytes(maxUploadBytes)} limit.`, maxUploadBytes },
+        413,
+      );
     }
     const parts = Math.ceil(size / UPLOAD_CHUNK_BYTES);
     if (storage.maxParts !== undefined && parts > storage.maxParts) {
-      const ceiling = storage.maxParts * UPLOAD_CHUNK_BYTES;
-      return c.json({ error: `This storage backend cannot hold files over ${ceiling} bytes` }, 413);
+      const ceiling = formatBytes(storage.maxParts * UPLOAD_CHUNK_BYTES);
+      return c.json({ error: `Files over ${ceiling} can't be stored here.` }, 413);
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -127,33 +190,49 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
     },
   );
 
+  app.get("/media/upload-session/:id", async (c) => {
+    const session = await getOpenSession(db, tenantId, c.req.param("id"));
+    if (!session) return c.json({ error: "No open upload session" }, 404);
+    return c.json({
+      sessionId: session.sessionId,
+      chunkBytes: session.chunkBytes,
+      partCount: partCount(session),
+      receivedParts: await listReceivedParts(db, tenantId, session.sessionId),
+    });
+  });
+
   app.post("/media/upload-session/:id/complete", async (c) => {
     const session = await claimSession(db, tenantId, c.req.param("id"));
     if (!session) return c.json({ error: "No open upload session" }, 404);
 
     const total = partCount(session);
-    const received = await countReceivedParts(db, tenantId, session.sessionId);
-    if (received !== total) {
+    const received = await listReceivedParts(db, tenantId, session.sessionId);
+    if (received.length !== total) {
       await releaseSession(db, tenantId, session.sessionId);
-      return c.json({ error: `Upload incomplete: ${received} of ${total} parts received` }, 409);
+      return c.json({ error: `Upload incomplete: ${received.length} of ${total} parts received` }, 409);
     }
 
     const keys = Array.from({ length: total }, (_, n) => partKey(keyPrefix, session.sessionId, n));
-    // The session stores the normalized type, so this always resolves.
-    const declared = normalizeAudioMime(session.mimeType)!;
-
-    // Check the bytes before the file exists at any public key: the probe
-    // reads the parts in order, as one stream, straight out of storage.
-    const probe = await probeAudio(readPartsInOrder(storage, keys), session.size, declared);
-    if (!probe.ok) {
+    let checked: CheckedUpload;
+    try {
+      checked = await checkUpload(session, keys);
+    } catch (err) {
+      // The parts couldn't be read, which says nothing about the file: keep
+      // them, so gigabytes needn't be sent again over a passing failure.
+      console.error("upload session check failed:", err);
+      await releaseSession(db, tenantId, session.sessionId);
+      return c.json({ error: "Could not check the file; try finishing the upload again" }, 502);
+    }
+    if (!checked.ok) {
       await discardSession(db, storage, keyPrefix, session);
-      return c.json({ error: probe.reason }, 422);
+      return c.json({ error: checked.reason }, 422);
     }
 
+    const { type, durationSeconds, video } = checked;
     const mediaId = randomUUID();
-    const storageKey = `${keyPrefix}${mediaId}${probe.type.ext}`;
+    const storageKey = `${keyPrefix}${mediaId}${type.ext}`;
     try {
-      await storage.assemble(keys, storageKey, probe.type.mimeType);
+      await storage.assemble(keys, storageKey, type.mimeType);
     } catch (err) {
       // Parts are untouched on failure; let the client retry `complete`.
       console.error("upload session assemble failed:", err);
@@ -161,37 +240,49 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
       return c.json({ error: "Could not store the file; try finishing the upload again" }, 502);
     }
 
-    await insertMedia(
-      db,
-      {
-        id: mediaId,
+    const { originalName, size } = session;
+    const { mimeType } = type;
+    if (video && videoPipeline) {
+      const limitMs = ctx.videoProcessingLimitMs ?? DEFAULT_VIDEO_PROCESSING_LIMIT_MS;
+      await beginVideoProcessing(db, videoPipeline, limitMs, {
+        tenantId,
+        mediaId,
+        keyPrefix,
         storageKey,
-        originalName: session.originalName,
-        mimeType: probe.type.mimeType,
-        size: session.size,
-        durationSeconds: probe.durationSeconds,
-      },
-      tenantId,
-    );
+        originalName,
+        mimeType,
+        size,
+        probe: video,
+      });
+    } else {
+      await insertMedia(
+        db,
+        { id: mediaId, storageKey, originalName, mimeType, size, durationSeconds },
+        tenantId,
+      );
+    }
     await deleteSessionRows(db, tenantId, session.sessionId);
 
     fireMediaUploaded(ctx, {
       tenantId,
       mediaId,
       storageKey,
-      filename: session.originalName,
-      mimeType: probe.type.mimeType,
-      size: session.size,
-      durationSeconds: probe.durationSeconds,
+      filename: originalName,
+      mimeType,
+      size,
+      durationSeconds: durationSeconds ?? undefined,
     });
 
     return c.json(
       {
         id: mediaId,
         url: storage.url(storageKey),
-        mimeType: probe.type.mimeType,
-        size: session.size,
-        durationSeconds: probe.durationSeconds,
+        mimeType,
+        size,
+        durationSeconds,
+        // A video also says where processing stands: a pipeline with nothing
+        // to do is finished by now, and one that couldn't start has failed.
+        ...(video && (await getMediaProgress(db, tenantId, mediaId, (key) => storage.url(key)))),
       },
       201,
     );

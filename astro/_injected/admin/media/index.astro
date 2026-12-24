@@ -61,13 +61,13 @@ const totalBytes = items.reduce((sum, item) => sum + item.size, 0);
             <label class="media-upload-label" for="media-file-input" id="media-upload-label">
               <span class="media-upload-icon">+</span>
               <span class="media-upload-text">Click to upload or drag &amp; drop files here</span>
-              <span class="media-upload-hint">Images, video, PDF &mdash; max 50 MB. Audio is uploaded from a post's settings.</span>
+              <span class="media-upload-hint">Images and PDF &mdash; max 50 MB. Audio is uploaded from a post's settings.</span>
             </label>
             <input
               type="file"
               id="media-file-input"
               name="file"
-              accept="image/*,video/*,.pdf"
+              accept="image/*,.pdf"
               class="media-file-input"
               multiple
             />

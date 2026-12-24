@@ -281,7 +281,7 @@ The admin UI is split across **two layers** by design:
 
 Live in `astro/_injected/admin/`. They are **not** file-system-routed in consuming apps; the `nobodyreadsAdmin()` integration injects routes at a configurable pattern (default `/admin`).
 
-Hosts can supply `vocabulary.siteNoun` through `NobodyreadsAdminContext`; the admin shell, dashboard, content editor, Design, Settings, Payments and Moderation use that lowercase noun in their localized copy, defaulting to `"site"`. Optional `membersLabel` and `supportersLabel` localize the access-tier labels without changing the data model. This is copy localization, not a rename of the engine's code or data model. Hosts pass the same noun to `defaultHomePage` when seeding. Post-format destination hints live in `src/content/formats.ts` so the create menu, editor and publish dialog cannot drift. A host can also provide `siteUrl` for a name/address admin header with Open and Copy link actions, plus `dashboardIntro` for a definition shown until the first post is published. Until then, the dashboard also offers one start card per post format (its `startLabel` and `createHint`, linked to the create menu's path). A host's `upcomingFormats` follow as "soon" notes until the engine has that format ([ADR 0007](adr/0007-first-run-cards-come-from-the-format-registry.md)). On the public site, `SiteContext.communityVocabulary` sets the join button's labels and hover hints and the paywall's labels (`joinLabel`, `joinedLabel`, `joinSiteLabel`, `ownerHint`, `joinedHint`, `membersLabel`, `supportersLabel`), and `SiteContext.ownerActions` replaces the join button with owner links for the site owner. Public copy such as the paywall, and the join button's call to action and hover hints where the host sets none, names the site by `SiteContext.spaceNoun` (`"blog"` standalone). See [ADR 0006](adr/0006-hosts-choose-admin-vocabulary-through-context.md).
+Hosts can supply `vocabulary.siteNoun` through `NobodyreadsAdminContext`; the admin shell, dashboard, content editor, Design, Settings, Payments and Moderation use that lowercase noun in their localized copy, defaulting to `"site"`. Optional `membersLabel` and `supportersLabel` localize the access-tier labels without changing the data model. This is copy localization, not a rename of the engine's code or data model. Hosts pass the same noun to `defaultHomePage` when seeding. Post-format destination hints live in `src/content/formats.ts` so the create menu, editor and publish dialog cannot drift. A host can also provide `siteUrl` for a name/address admin header with Open and Copy link actions, plus `dashboardIntro` for a definition shown until the first post is published. Until then, the dashboard also offers one start card per post format the site offers (its `startLabel` and `createHint`, linked to the create menu's path). A host's `upcomingFormats` follow as "soon" notes until the site offers that format ([ADR 0007](adr/0007-first-run-cards-come-from-the-format-registry.md), amended by [ADR 0008](adr/0008-video-is-processed-by-a-host-supplied-pipeline.md)). On the public site, `SiteContext.communityVocabulary` sets the join button's labels and hover hints and the paywall's labels (`joinLabel`, `joinedLabel`, `joinSiteLabel`, `ownerHint`, `joinedHint`, `membersLabel`, `supportersLabel`), and `SiteContext.ownerActions` replaces the join button with owner links for the site owner. Public copy such as the paywall, and the join button's call to action and hover hints where the host sets none, names the site by `SiteContext.spaceNoun` (`"blog"` standalone). See [ADR 0006](adr/0006-hosts-choose-admin-vocabulary-through-context.md).
 
 Site identity is split by where a thing is seen. Name, tagline and logo — visible *on* the site — are Design → Brand. Favicon and the default social image — visible *elsewhere* — are Settings → Sharing & SEO, each with a preview of where it actually turns up (browser-tab chrome, social share card), since neither appears on the site itself. Custom token *values* are in Settings too; their keys are still defined in Design's template code. `{admin}/editor/site` redirects to Design; its `/save` route is unchanged and both screens post to it.
 
@@ -320,7 +320,8 @@ interface NobodyreadsAdminContext {
   siteBase: string;     // root-relative public prefix for in-site links
   siteUrl?: string;     // absolute public origin for the branded header
   dashboardIntro?: string; // shown until the first published post
-  upcomingFormats?: { id: string; label: string; hint: string }[]; // "soon" notes after the first-run cards (ADR 0007)
+  offeredFormats?: PostFormat[]; // what an author can choose; defaults to text and audio (ADR 0008)
+  upcomingFormats?: { id: string; label: string; hint: string }[]; // "soon" notes, each until the site offers that format (ADR 0007)
   loginHref: string;
   aiEnabled?: boolean;       // hides AI surfaces when no provider is configured
   paymentsEnabled?: boolean; // hides the Payments panel until money can be taken
@@ -347,7 +348,8 @@ The host Astro app must populate this via middleware before any admin page rende
 | `content` | `/editor/save`, `/editor/delete/:id`, `/editor/notify/:id` | Page CRUD; emails subscribers once per post when the publish dialog asks (`notify=on`), or later via "Email subscribers now" |
 | `views` | `/collections/save`, `/collections/delete` | Collection CRUD |
 | `theme` | `/layout/*`, `/settings/*` | Template revisions, site settings |
-| `media` | `/media/upload`, `/media/delete`, etc. | File uploads via `busboy` |
+| `media` | `/media/list`, `/media/upload`, `/media/generate`, `/media/:id/status`, `/media/delete/:id` | The library. `/media/upload` takes images and documents in one request and refuses audio and video |
+| `upload-sessions` | `/media/upload-session/*` | Audio and video, in parts (see [Large uploads](#large-uploads)) |
 
 Admin route factories accept `{ db, storage, tenantId, urlPrefix }` so hosts can mount them anywhere.
 
@@ -374,6 +376,83 @@ A host with a backend of its own implements `MediaStorage`. Besides whole-buffer
 (`assemble`) and read a byte range (`openRead(key, { start, end })`, both ends
 included). All three writes take a `cacheControl`. A key is never rewritten once
 something points at it, so a host may mark its files immutable.
+
+### Large uploads
+
+Hosting platforms cap request bodies, so audio and video travel in 16 MiB parts
+([ADR 0001](adr/0001-chunked-uploads-through-the-app.md)):
+
+| Request, under `/admin/media` | Does |
+|---|---|
+| `POST /upload-session` with `{ filename, mimeType, size }` | Checks that the site offers the format and that the file isn't too large. Answers `{ sessionId, chunkBytes, partCount }` |
+| `PUT /upload-session/:id/parts/:n` | Stores one part, numbered from 0. Sending it again replaces it |
+| `GET /upload-session/:id` | The same answer plus `receivedParts`, to resume after a reload |
+| `POST /upload-session/:id/complete` | Checks the file, joins the parts and adds it to the library |
+| `DELETE /upload-session/:id` | Aborts |
+
+`complete` reads the file's own headers before the file exists at any public
+key: audio through `music-metadata`, video through small readers of our own
+(`src/media/upload/`) that fetch a few short ranges, however large the file. A
+file that isn't what it claims to be gets a 422 with a reason for the author, and
+is discarded. A storage failure gets a 502 and keeps the parts, so `complete` can
+be called again. Sessions are swept after 24 hours. The caps are `maxUploadBytes`
+(audio, 500 MB) and `maxVideoUploadBytes` (2 GB).
+
+### Video processing
+
+Phones record video that many browsers can't play, and making it playable takes
+minutes and a transcoder the engine doesn't ship. So the **host** supplies a
+`videoPipeline` to `createAdminRoutes`
+([ADR 0008](adr/0008-video-is-processed-by-a-host-supplied-pipeline.md)), and the
+engine keeps the state:
+
+1. At `complete`, `accept(probe)` may refuse the video, with a reason the author
+   reads. The probe holds the container, codecs, dimensions as displayed, and
+   duration.
+2. The video's `media` row is written with `role = 'source'` and
+   `status = 'processing'`, a random run id and a deadline. Then `start(event)`
+   runs; if it throws, the video has failed.
+3. The pipeline works wherever it likes. It stores its files at
+   `videoDerivedKeys(keyPrefix, mediaId, run)` and calls
+   `completeVideoProcessing()`, or `failVideoProcessing()` with a reason. Both
+   can be repeated safely.
+4. `complete` has meanwhile answered with where processing stands; a passthrough
+   video is `ready` by then. From there on `GET /admin/media/:id/status` tells,
+   poster included.
+
+```mermaid
+stateDiagram-v2
+    [*] --> processing: complete, once accept() agrees
+    processing --> ready: completeVideoProcessing(), same run, in time
+    processing --> failed: failVideoProcessing(), start() throws, or the deadline passes
+    ready --> [*]: deleteMedia()
+    failed --> [*]: deleteMedia()
+    processing --> [*]: deleteMedia()
+```
+
+A run can die without reporting, so a video still `processing` past its deadline
+(`videoProcessingLimitMs`, 6 hours) reads as failed. `mediaStatus(row)` decides
+that on read, and `listMedia()` and the status route report it that way; a host
+querying `media` itself must use it too, never the `status` column alone. A
+result that arrives after that, or for a deleted video or an earlier run, is
+thrown away with its files.
+
+Derived files never appear in the library, and `deleteMedia()` removes them with
+their video, even when a crashed run left no rows for them.
+
+`passthroughVideoPipeline({ db, storage })` serves hosts that cannot transcode,
+the standalone server among them: H.264 with AAC in MP4, MOV or M4V, and VP8 or
+VP9 with Opus or Vorbis in WebM, play as uploaded; anything else is refused with
+a way to fix it.
+
+**Which formats a site offers** is the host's choice, per request.
+`offeredFormats` goes to the admin routes, which enforce it, and to the admin
+context, which shows it; give both the same answer. Where a format isn't offered
+no post can switch to it and nothing can be uploaded for it, but posts already in
+it stay editable. Video is never offered without a pipeline.
+
+Video has no entry in `POST_FORMATS` yet, so a video can be uploaded and
+processed but no post can use one.
 
 ---
 
@@ -549,6 +628,8 @@ app.route(
 ```
 
 `urlPrefix` is prepended to every link the route factories generate (e.g. `/admin/editor/save` becomes `/alice/admin/editor/save`). Omit it and links break in multi-tenant setups.
+
+To take video, also pass a `videoPipeline`. Set `offeredFormats` here if not every site may have it, and on the admin context in every case, since the pages can't see the pipeline and default to text and audio (see [Video processing](#video-processing)).
 
 #### Discoverability: robots.txt and sitemap.xml
 

@@ -1,8 +1,8 @@
 ---
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import PageEditor from "../../../components/admin/PageEditor.svelte";
-import { contentListHref, requireAdminContext } from "nobodyreads/astro/context";
-import { initDb, getPageById, resolveSiteName, countSubscribers, isEmailEnabled, PAGE_CREATE_HINT, POST_FORMATS } from "nobodyreads";
+import { contentListHref, offeredPostFormats, requireAdminContext } from "nobodyreads/astro/context";
+import { initDb, getPageById, resolveSiteName, countSubscribers, isEmailEnabled, PAGE_CREATE_HINT } from "nobodyreads";
 
 const ctx = requireAdminContext(Astro.locals);
 const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
@@ -39,7 +39,7 @@ const editorTitle = page.kind === "home" ? siteName : page.title;
     adminBase={ctx.adminBase}
     previewBase={previewBase}
     siteName={siteName}
-    formats={POST_FORMATS.map(({ id, label, createHint }) => ({ id, label, hint: createHint(siteNoun) }))}
+    formats={offeredPostFormats(ctx, page.format).map(({ id, label, createHint }) => ({ id, label, hint: createHint(siteNoun) }))}
     pageHint={PAGE_CREATE_HINT}
     siteNoun={siteNoun}
     membersLabel={ctx.vocabulary?.membersLabel}

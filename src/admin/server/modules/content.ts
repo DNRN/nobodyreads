@@ -13,13 +13,14 @@ import {
   recordRedirect,
   releaseRedirect,
 } from "../../../content/db.js";
+import { formatFromContentType, postFormat } from "../../../content/formats.js";
 import { renderContent, listUnresolvedViews } from "../../../content/render.js";
 import { pagePath } from "../../../render/context.js";
 import type { Page, PageKind, PostFormat } from "../../../content/types.js";
 import { notifySubscribersOnce } from "../../../subscription/once.js";
 import { countSubscribers } from "../../../subscription/db.js";
 import { resolveEmailProvider } from "../../../subscription/email.js";
-import type { AdminModuleContext } from "./types.js";
+import { resolveOfferedFormats, type AdminModuleContext } from "./types.js";
 
 /**
  * Parse a price the author typed ("3", "3.50", "3,50") into minor units.
@@ -174,27 +175,32 @@ export function createContentRoutes(ctx: AdminModuleContext): Hono {
       let format: PostFormat = "text";
       let episode: Page["episode"] = null;
       if (data.kind === "post") {
+        format =
+          data.content_type === undefined
+            ? existingFormat
+            : formatFromContentType(data.content_type);
+        // A site may not offer every format, or may stop offering one. Posts
+        // already in it stay as they are; no other post can switch to it.
+        if (format !== existingFormat && !(await resolveOfferedFormats(ctx, c)).includes(format)) {
+          return c.json({ error: `${postFormat(format).label} posts aren't available on this site.` }, 400);
+        }
+        const audioMediaId = data.audio_media_id ?? "";
         if (data.content_type === undefined) {
-          format = existingFormat;
           episode = existingEpisode;
-        } else if (data.content_type === "audio") {
-          format = "audio";
-          const audioMediaId = data.audio_media_id ?? "";
-          if (audioMediaId) {
-            const audio = await getMediaById(db, audioMediaId, tenantId, (key) => key);
-            if (!audio?.mimeType.startsWith("audio/") || audio.durationSeconds === null) {
-              return c.json(
-                { error: "That file can't be an episode's audio — choose or upload another." },
-                400
-              );
-            }
-            episode = {
-              audioMediaId,
-              // Blank or 0 means "unnumbered"; feeds omit the tag rather than say 0.
-              number: Number(data.episode_number) || null,
-              season: Number(data.season_number) || null,
-            };
+        } else if (format === "audio" && audioMediaId) {
+          const audio = await getMediaById(db, audioMediaId, tenantId, (key) => key);
+          if (!audio?.mimeType.startsWith("audio/") || audio.durationSeconds === null) {
+            return c.json(
+              { error: "That file can't be an episode's audio — choose or upload another." },
+              400
+            );
           }
+          episode = {
+            audioMediaId,
+            // Blank or 0 means "unnumbered"; feeds omit the tag rather than say 0.
+            number: Number(data.episode_number) || null,
+            season: Number(data.season_number) || null,
+          };
         }
       }
       // The publish transition is the gate, not every save: a live post

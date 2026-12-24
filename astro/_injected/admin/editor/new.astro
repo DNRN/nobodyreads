@@ -1,8 +1,8 @@
 ---
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import PageEditor from "../../../components/admin/PageEditor.svelte";
-import { contentListHref, requireAdminContext } from "nobodyreads/astro/context";
-import { initDb, findPageByKind, resolveSiteName, countSubscribers, isEmailEnabled, PAGE_CREATE_HINT, POST_FORMATS, postFormat, type PageKind } from "nobodyreads";
+import { contentListHref, offeredPostFormats, requireAdminContext } from "nobodyreads/astro/context";
+import { initDb, findPageByKind, resolveSiteName, countSubscribers, isEmailEnabled, PAGE_CREATE_HINT, postFormat, type PageKind } from "nobodyreads";
 
 const ctx = requireAdminContext(Astro.locals);
 const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
@@ -14,8 +14,11 @@ const requested = Astro.url.searchParams.get("kind");
 const kind: PageKind =
   requested === "home" || requested === "page" || requested === "post" ? requested : "post";
 // The create menu's format entries land here: `?format=audio` starts an audio
-// episode. Formats are posts-only; unknown values read as text.
-const format = kind === "post" ? postFormat(Astro.url.searchParams.get("format")).id : "text";
+// episode. Formats are posts-only; one this site doesn't offer, or that doesn't
+// exist, reads as text.
+const formats = offeredPostFormats(ctx);
+const requestedFormat = Astro.url.searchParams.get("format");
+const format = (kind === "post" && formats.find((f) => f.id === requestedFormat)?.id) || "text";
 
 const db = await initDb();
 
@@ -45,7 +48,7 @@ const newWhat = kind === "home" ? "home page" : format === "text" ? kind : postF
     previewBase={previewBase}
     kind={kind}
     format={format}
-    formats={POST_FORMATS.map(({ id, label, createHint }) => ({ id, label, hint: createHint(siteNoun) }))}
+    formats={formats.map(({ id, label, createHint }) => ({ id, label, hint: createHint(siteNoun) }))}
     pageHint={PAGE_CREATE_HINT}
     siteNoun={siteNoun}
     membersLabel={ctx.vocabulary?.membersLabel}

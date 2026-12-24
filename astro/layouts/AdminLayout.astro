@@ -50,6 +50,7 @@ const createMenu = buildCreateMenu({
   adminBase,
   editorBase: adminCtx?.editorBase ?? `${adminBase}/editor`,
   vocabulary: adminCtx?.vocabulary,
+  offeredFormats: adminCtx?.offeredFormats,
 });
 
 const devReload = import.meta.env.DEV

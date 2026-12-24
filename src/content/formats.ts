@@ -4,7 +4,8 @@ import type { PostFormat } from "./types.js";
  * Every post format, in the order the create menu offers them. The one place
  * that says how a format is named, started, stored, and announced — the create
  * menu, the editor's format switch, and the subscriber email all read it, so a
- * new format (video) is one entry here plus its media pipeline.
+ * new format (video) is one entry here plus its media pipeline. A site may
+ * offer fewer (`offeredFormats`, ADR 0008).
  */
 export interface PostFormatSpec {
   id: PostFormat;

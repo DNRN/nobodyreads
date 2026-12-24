@@ -3,42 +3,53 @@ import { Hono } from "hono";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import { createTestDb, type TestDb } from "../../../test/db.js";
 import { LocalMediaStorage } from "../../../media/storage.js";
-import { listMedia } from "../../../content/db.js";
+import {
+  beginVideoProcessing,
+  completeVideoProcessing,
+  videoDerivedKeys,
+} from "../../../media/video-processing.js";
+import { insertMedia, listMedia } from "../../../content/db.js";
 import { createMediaRoutes } from "./media.js";
 import type { AdminModuleContext } from "./types.js";
 
 /**
- * The single-request upload route refuses audio: audio has to come through the
- * upload session, which checks the bytes and records the duration an episode
- * needs. A file picker's `accept` filter is not enough — drag-and-drop skips
- * it, and a browser's declared type is a guess.
+ * The single-request upload route refuses audio and video: both have to come
+ * through the upload session, which checks the bytes, records what a post
+ * needs and has a video made playable. A file picker's `accept` filter is not
+ * enough — drag-and-drop skips it, and a browser's declared type is a guess.
  */
 
 const TENANT = "_default";
 
+const Failed = z.object({ error: z.string() });
+
 let t: TestDb;
 let dir: string;
+let storage: LocalMediaStorage;
 
 beforeEach(async () => {
   t = await createTestDb();
   dir = await mkdtemp(join(tmpdir(), "nr-media-"));
+  storage = new LocalMediaStorage(dir);
 });
 
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function mount(): Hono {
-  const ctx = {
+function mount(overrides: Partial<AdminModuleContext> = {}): Hono {
+  const ctx: AdminModuleContext = {
     db: t.db,
-    storage: new LocalMediaStorage(dir),
+    storage,
     tenantId: TENANT,
     urlPrefix: "",
     adminBase: "/admin",
     editorBase: "/admin/editor",
-  } satisfies AdminModuleContext;
+    ...overrides,
+  };
   const app = new Hono();
   app.route("/", createMediaRoutes(ctx));
   return app;
@@ -68,10 +79,96 @@ describe("POST /media/upload", () => {
     expect(res.status).toBe(415);
   });
 
+  it.each([
+    ["by its declared type", new File([new Uint8Array(8)], "clip", { type: "video/mp4" })],
+    ["by extension when no type was declared", new File([new Uint8Array(8)], "IMG_1.MOV")],
+  ])("refuses video %s", async (_label, file) => {
+    const res = await upload(mount(), file);
+
+    expect(res.status).toBe(415);
+    expect(Failed.parse(await res.json()).error).toBe("Video can't be uploaded here.");
+    expect(await listMedia(t.db, TENANT, (k) => k)).toHaveLength(0);
+  });
+
+  it("points at the create menu only where its entry is", async () => {
+    const audio = () => new File([new Uint8Array(8)], "ep.mp3", { type: "audio/mpeg" });
+
+    const offered = await upload(mount(), audio());
+    const notOffered = await upload(mount({ offeredFormats: () => ["text"] }), audio());
+
+    expect(Failed.parse(await offered.json()).error).toContain("New post ▾ → Audio episode");
+    expect(Failed.parse(await notOffered.json()).error).toBe("Audio can't be uploaded here.");
+  });
+
   it("still stores images", async () => {
     const res = await upload(mount(), new File([new Uint8Array(8)], "cover.png", { type: "image/png" }));
 
     expect(res.status).toBe(200);
     expect(await listMedia(t.db, TENANT, (k) => k)).toHaveLength(1);
+  });
+});
+
+describe("a post's video in the library", () => {
+  const probe = {
+    container: "mp4", videoCodec: "hevc", h264Profile: null, audioCodec: null,
+    width: 1920, height: 1080, durationSeconds: 12,
+  } as const;
+  let run: string;
+
+  beforeEach(async () => {
+    const start = (event: { run: string }) => {
+      run = event.run;
+    };
+    await storage.put("v1.mp4", Buffer.from("original"), "video/mp4");
+    await beginVideoProcessing(t.db, { accept: () => ({ ok: true }), start }, 60_000, {
+      tenantId: TENANT, mediaId: "v1", keyPrefix: "", storageKey: "v1.mp4",
+      originalName: "IMG_1.MOV", mimeType: "video/mp4", size: 8, probe,
+    });
+  });
+
+  const status = (id: string, app = mount()) => app.request(`/media/${id}/status`);
+
+  it("reports how it is going, down to the poster", async () => {
+    expect(await (await status("v1")).json()).toMatchObject({ status: "processing", posterUrl: null });
+
+    await completeVideoProcessing(t.db, storage, {
+      tenantId: TENANT, mediaId: "v1", run, keyPrefix: "", width: 1920, height: 1080,
+      durationSeconds: 12, playbackSize: 5, posterSize: 5,
+    });
+
+    expect(await (await status("v1")).json()).toEqual({
+      id: "v1", status: "ready", failureReason: null, durationSeconds: 12, width: 1920, height: 1080,
+      posterUrl: `/media/${videoDerivedKeys("", "v1", run).poster}`,
+    });
+  });
+
+  it("is reported only to its own site", async () => {
+    expect((await status("v1", mount({ tenantId: "someone-else" }))).status).toBe(404);
+    expect((await status("unknown")).status).toBe(404);
+  });
+
+  it("goes for good when deleted, files and all, but not through another site", async () => {
+    const { playback, poster } = videoDerivedKeys("", "v1", run);
+    await storage.put(playback, Buffer.from("made"), "video/mp4");
+    await storage.put(poster, Buffer.from("made"), "image/jpeg");
+
+    await mount({ tenantId: "someone-else" }).request("/media/delete/v1", { method: "POST" });
+    expect(await storage.openRead(playback)).not.toBeNull();
+
+    const res = await mount().request("/media/delete/v1", { method: "POST" });
+
+    expect(res.status).toBe(302);
+    expect(await listMedia(t.db, TENANT, (k) => k)).toEqual([]);
+    for (const key of ["v1.mp4", playback, poster]) expect(await storage.openRead(key)).toBeNull();
+  });
+
+  it("deletes an ordinary file as before", async () => {
+    await storage.put("a.png", Buffer.from("png"), "image/png");
+    await insertMedia(t.db, { id: "img", storageKey: "a.png", originalName: "a.png", mimeType: "image/png", size: 3 }, TENANT);
+
+    await mount().request("/media/delete/img", { method: "POST" });
+
+    expect((await listMedia(t.db, TENANT, (k) => k)).map((m) => m.id)).toEqual(["v1"]);
+    expect(await storage.openRead("a.png")).toBeNull();
   });
 });

@@ -1,7 +1,9 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { DEFAULT_TENANT_ID } from "../../shared/types.js";
+import type { PostFormat } from "../../content/types.js";
 import type { Database } from "../../db/index.js";
 import type { MediaStorage } from "../../media/storage.js";
+import type { VideoPipeline } from "../../media/video-processing.js";
 import type { EmailResolvable } from "../../subscription/email.js";
 import type {
   AdminModuleContext,
@@ -39,6 +41,31 @@ export interface AdminRouterOptions {
    * assemble (`MediaStorage.maxParts` × 16 MiB: 16 GiB on GCS).
    */
   maxUploadBytes?: number;
+  /** Largest video a chunked upload session accepts, in bytes. Defaults to 2 GB. */
+  maxVideoUploadBytes?: number;
+  /**
+   * Turns uploaded videos into ones browsers play (ADR 0008). Sites offer
+   * video only when there is one. `passthroughVideoPipeline()` serves hosts
+   * that cannot transcode.
+   */
+  videoPipeline?: VideoPipeline;
+  /**
+   * How long processing one video may take, in milliseconds. A video that
+   * isn't ready by then has failed, and a later result is thrown away. Set it
+   * above the pipeline's own timeout, retries included. Defaults to 6 hours.
+   */
+  videoProcessingLimitMs?: number;
+  /**
+   * The post formats the site behind a request offers, asked on every request
+   * that depends on it. Where a format isn't offered no post can switch to it
+   * and nothing can be uploaded for it; posts already in it stay editable.
+   * Text is always offered, and video never is without a `videoPipeline`.
+   * Defaults to every format the site can handle.
+   *
+   * The admin pages read their own copy, `NobodyreadsAdminContext.offeredFormats`:
+   * give both the same answer.
+   */
+  offeredFormats?: (c: Context) => readonly PostFormat[] | Promise<readonly PostFormat[]>;
   /**
    * Email provider/config used for new-post notifications. When omitted, the
    * file-based config is used. Multi-tenant hosts pass a per-tenant config.
@@ -97,6 +124,10 @@ function buildModuleContext(options: AdminRouterOptions): AdminModuleContext {
     editorBase,
     keyPrefix: options.keyPrefix,
     maxUploadBytes: options.maxUploadBytes,
+    maxVideoUploadBytes: options.maxVideoUploadBytes,
+    videoPipeline: options.videoPipeline,
+    videoProcessingLimitMs: options.videoProcessingLimitMs,
+    offeredFormats: options.offeredFormats,
     email: options.email,
     siteUrl: options.siteUrl,
     siteName: options.siteName,

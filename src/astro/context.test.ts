@@ -5,6 +5,7 @@ import {
   buildStartCards,
   contentListHref,
   makeAdminContext,
+  offeredPostFormats,
   type AdminNavGroup,
 } from "./context.js";
 import { POST_FORMATS } from "../content/formats.js";
@@ -116,6 +117,25 @@ describe("buildCreateMenu", () => {
   });
 });
 
+describe("a site that doesn't offer every format", () => {
+  const ctx = { adminBase: "/admin", editorBase: "/admin/editor", offeredFormats: ["text"] as const };
+
+  it("has no way to start one in the menu, on the cards or in the editor", () => {
+    expect(buildCreateMenu(ctx).items.map((i) => i.id)).toEqual(["text", "page", "import"]);
+    expect(buildStartCards(ctx).map((c) => c.id)).toEqual(["text"]);
+    expect(offeredPostFormats(ctx).map((f) => f.id)).toEqual(["text"]);
+  });
+
+  it("still shows a post's own format in its editor", () => {
+    expect(offeredPostFormats(ctx, "audio").map((f) => f.id)).toEqual(["text", "audio"]);
+  });
+
+  it("always offers text, which every other format can fall back to", () => {
+    expect(offeredPostFormats({ offeredFormats: ["audio"] }).map((f) => f.id)).toEqual(["text", "audio"]);
+    expect(buildCreateMenu({ ...ctx, offeredFormats: [] }).primary.id).toBe("text");
+  });
+});
+
 describe("buildStartCards", () => {
   it("offers one linked card per post format, each to the editor the create menu uses", () => {
     const cards = buildStartCards({ editorBase: "/admin/editor", vocabulary: { siteNoun: "plot" } });
@@ -131,18 +151,17 @@ describe("buildStartCards", () => {
     expect(cards[1].hint).toBe("Recording first. On your plot, by email, in podcast apps.");
   });
 
-  it("adds the host's upcoming formats as unlinked notes, and drops one the engine already has", () => {
-    const cards = buildStartCards({
-      editorBase: "/admin/editor",
-      upcomingFormats: [
-        { id: "audio", label: "Audio", hint: "Announced before it shipped." },
-        { id: "video", label: "Video", hint: "On your plot, by email, in feed apps." },
-      ],
-    });
+  it("shows the host's upcoming formats as unlinked notes until the site offers them", () => {
+    const upcomingFormats = [
+      { id: "audio", label: "Audio", hint: "Announced before it shipped." },
+      { id: "video", label: "Video", hint: "On your plot, by email, in feed apps." },
+    ];
+    const before = buildStartCards({ editorBase: "/admin/editor", offeredFormats: ["text"], upcomingFormats });
+    const after = buildStartCards({ editorBase: "/admin/editor", offeredFormats: ["text", "audio"], upcomingFormats });
 
-    expect(cards.map((c) => c.id)).toEqual(["text", "audio", "video"]);
-    expect(cards.find((c) => c.id === "audio")?.label).toBe("Record");
-    expect(cards.at(-1)).toEqual({ id: "video", label: "Video", hint: "On your plot, by email, in feed apps." });
+    expect(before.map((c) => [c.label, !!c.href])).toEqual([["Write", true], ["Audio", false], ["Video", false]]);
+    expect(after.map((c) => [c.label, !!c.href])).toEqual([["Write", true], ["Record", true], ["Video", false]]);
+    expect(after.at(-1)).toEqual({ id: "video", label: "Video", hint: "On your plot, by email, in feed apps." });
   });
 });
 

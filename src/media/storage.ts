@@ -9,6 +9,7 @@ import {
   createWriteStream,
 } from "node:fs";
 import {
+  copyFile,
   writeFile,
   unlink,
   mkdir,
@@ -17,7 +18,7 @@ import {
   stat as statAsync,
 } from "node:fs/promises";
 import { z } from "zod";
-import { parseRange } from "./range.js";
+import { parseRange, type ByteRange } from "./range.js";
 
 // --- MIME types (subset for media serving) ---
 
@@ -31,6 +32,7 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
   ".mp4": "video/mp4",
   ".webm": "video/webm",
+  ".mkv": "video/x-matroska",
   ".mp3": "audio/mpeg",
   ".m4a": "audio/mp4",
   ".wav": "audio/wav",
@@ -55,6 +57,15 @@ export interface ServeOptions {
   method?: string;
 }
 
+/** How a stored object is served, beyond its type. */
+export interface WriteOptions {
+  /**
+   * The object's `Cache-Control`. Cloud backends store it with the object;
+   * the local one has nowhere to keep it and ignores it.
+   */
+  cacheControl?: string;
+}
+
 export interface MediaStorage {
   /**
    * The most parts {@link assemble} can join into one object. Undefined means
@@ -62,19 +73,34 @@ export interface MediaStorage {
    */
   readonly maxParts?: number;
   /** Save a file buffer. Returns the storage key and public URL. */
-  put(key: string, data: Buffer, mimeType: string): Promise<StoredFile>;
+  put(key: string, data: Buffer, mimeType: string, options?: WriteOptions): Promise<StoredFile>;
+  /**
+   * Save a file from local disk, streamed rather than read into memory: for
+   * files too large for {@link put}, such as a transcoded video. An object
+   * already at `key` is replaced.
+   */
+  putFile(
+    key: string,
+    path: string,
+    mimeType: string,
+    options?: WriteOptions,
+  ): Promise<StoredFile>;
   /**
    * Join `partKeys`, in order, into one object at `destKey`, then delete the
-   * parts. The parts must already exist; nothing is written at `destKey` on
-   * failure.
+   * parts. The parts must already exist. On failure nothing is left at
+   * `destKey` and every part is kept, so the call can be repeated.
    */
   assemble(
     partKeys: readonly string[],
     destKey: string,
     mimeType: string,
+    options?: WriteOptions,
   ): Promise<StoredFile>;
-  /** Open a stored object for streaming reads, or null when it does not exist. */
-  openRead(key: string): Promise<Readable | null>;
+  /**
+   * Open a stored object for streaming reads, or null when it does not exist.
+   * With `range`, only those bytes; it must lie inside the object.
+   */
+  openRead(key: string, range?: ByteRange): Promise<Readable | null>;
   /** Delete a file by key. */
   delete(key: string): Promise<void>;
   /** Return the public URL for a stored key. */
@@ -105,6 +131,21 @@ export class LocalMediaStorage implements MediaStorage {
     // Keys may contain "/" (e.g. per-tenant prefixes); ensure the parent exists.
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(filePath, data);
+    return { key, url: this.url(key) };
+  }
+
+  async putFile(key: string, path: string, _mimeType: string): Promise<StoredFile> {
+    const filePath = join(this.dir, key);
+    const partialPath = `${filePath}.partial`;
+    await mkdir(dirname(filePath), { recursive: true });
+    // Renamed into place like `assemble`: a half-copied file is never public.
+    try {
+      await copyFile(path, partialPath);
+      await rename(partialPath, filePath);
+    } catch (err) {
+      await unlink(partialPath).catch(() => {});
+      throw err;
+    }
     return { key, url: this.url(key) };
   }
 
@@ -157,9 +198,9 @@ export class LocalMediaStorage implements MediaStorage {
     return { key: destKey, url: this.url(destKey) };
   }
 
-  async openRead(key: string): Promise<Readable | null> {
+  async openRead(key: string, range?: ByteRange): Promise<Readable | null> {
     const filePath = await this.existingFile(key);
-    return filePath ? createReadStream(filePath) : null;
+    return filePath ? createReadStream(filePath, range) : null;
   }
 
   async serve(
@@ -222,9 +263,24 @@ export class LocalMediaStorage implements MediaStorage {
 
 // --- Google Cloud Storage implementation ---
 
+/** GCS `compose` accepts at most 32 source objects per call. */
+const COMPOSE_SOURCES = 32;
+
+/**
+ * Where GCS joins `partKeys` first when there are too many for one `compose`:
+ * an object per 32 parts, beside them. Empty when one call is enough.
+ *
+ * The names follow from the parts, so whoever discards an upload can delete
+ * what an assembly cut short by a crash left behind.
+ */
+export function composeRoundKeys(partKeys: readonly string[]): string[] {
+  if (partKeys.length <= COMPOSE_SOURCES) return [];
+  return partKeys.filter((_, i) => i % COMPOSE_SOURCES === 0).map((key) => `${key}.joined`);
+}
+
 export class GcsMediaStorage implements MediaStorage {
-  /** GCS `compose` accepts at most 32 source objects. */
-  readonly maxParts = 32;
+  /** Two rounds of `compose`: 32 joined objects of 32 parts each. */
+  readonly maxParts = COMPOSE_SOURCES ** 2;
   private bucket: string;
   private publicUrl: string;
   private keyFile?: string;
@@ -258,10 +314,29 @@ export class GcsMediaStorage implements MediaStorage {
     return this.storageClient;
   }
 
-  async put(key: string, data: Buffer, mimeType: string): Promise<StoredFile> {
+  async put(
+    key: string,
+    data: Buffer,
+    mimeType: string,
+    { cacheControl }: WriteOptions = {},
+  ): Promise<StoredFile> {
     const client = await this.getClient();
     const file = client.bucket(this.bucket).file(key);
-    await file.save(data, { contentType: mimeType });
+    await file.save(data, { metadata: { contentType: mimeType, cacheControl } });
+    return { key, url: this.url(key) };
+  }
+
+  async putFile(
+    key: string,
+    path: string,
+    mimeType: string,
+    { cacheControl }: WriteOptions = {},
+  ): Promise<StoredFile> {
+    const client = await this.getClient();
+    await client.bucket(this.bucket).upload(path, {
+      destination: key,
+      metadata: { contentType: mimeType, cacheControl },
+    });
     return { key, url: this.url(key) };
   }
 
@@ -283,22 +358,41 @@ export class GcsMediaStorage implements MediaStorage {
     partKeys: readonly string[],
     destKey: string,
     mimeType: string,
+    { cacheControl }: WriteOptions = {},
   ): Promise<StoredFile> {
     const client = await this.getClient();
     const bucket = client.bucket(this.bucket);
-    const dest = bucket.file(destKey);
-    // `combine` sends the destination's metadata.contentType; without it GCS
-    // guesses from the extension, which is not what the bytes were checked as.
-    dest.metadata = { ...dest.metadata, contentType: mimeType };
-    await bucket.combine([...partKeys], dest, { deleteSourceObjects: true });
+    const joined = composeRoundKeys(partKeys);
+
+    try {
+      for (const [i, key] of joined.entries()) {
+        const first = i * COMPOSE_SOURCES;
+        await bucket.combine(partKeys.slice(first, first + COMPOSE_SOURCES), bucket.file(key));
+      }
+      const dest = bucket.file(destKey);
+      // `combine` sends the destination's metadata.contentType; without it GCS
+      // guesses from the extension, which is not what the bytes were checked as.
+      dest.metadata = { ...dest.metadata, contentType: mimeType };
+      await bucket.combine(joined.length > 0 ? joined : [...partKeys], dest);
+      // The client drops every other field from a compose request.
+      if (cacheControl) await dest.setMetadata({ cacheControl });
+    } catch (err) {
+      await Promise.all([...joined, destKey].map((k) => this.delete(k)));
+      throw err;
+    }
+
+    // Only now, not through `combine`'s own `deleteSourceObjects`: that would
+    // drop parts a failed later round still needs, and reports a failed
+    // clean-up as a failed join.
+    await Promise.all([...partKeys, ...joined].map((k) => this.delete(k)));
     return { key: destKey, url: this.url(destKey) };
   }
 
-  async openRead(key: string): Promise<Readable | null> {
+  async openRead(key: string, range?: ByteRange): Promise<Readable | null> {
     const client = await this.getClient();
     const file = client.bucket(this.bucket).file(key);
     const [exists] = await file.exists();
-    return exists ? (file.createReadStream() as Readable) : null;
+    return exists ? (file.createReadStream({ ...range }) as Readable) : null;
   }
 
   async serve(key: string, res: ServerResponse): Promise<boolean> {
@@ -375,7 +469,12 @@ export class S3MediaStorage implements MediaStorage {
     return this.client;
   }
 
-  async put(key: string, data: Buffer, mimeType: string): Promise<StoredFile> {
+  async put(
+    key: string,
+    data: Buffer,
+    mimeType: string,
+    { cacheControl }: WriteOptions = {},
+  ): Promise<StoredFile> {
     const client = await this.getClient();
     await client.send(
       new this.sdk.PutObjectCommand({
@@ -383,6 +482,30 @@ export class S3MediaStorage implements MediaStorage {
         Key: key,
         Body: data,
         ContentType: mimeType,
+        CacheControl: cacheControl,
+      }),
+    );
+    return { key, url: this.url(key) };
+  }
+
+  /** One `PutObject`, which S3 caps at 5 GB. */
+  async putFile(
+    key: string,
+    path: string,
+    mimeType: string,
+    { cacheControl }: WriteOptions = {},
+  ): Promise<StoredFile> {
+    const client = await this.getClient();
+    const { size } = await statAsync(path);
+    await client.send(
+      new this.sdk.PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: createReadStream(path),
+        // S3 will not take a stream whose length it isn't told.
+        ContentLength: size,
+        ContentType: mimeType,
+        CacheControl: cacheControl,
       }),
     );
     return { key, url: this.url(key) };
@@ -412,6 +535,7 @@ export class S3MediaStorage implements MediaStorage {
     partKeys: readonly string[],
     destKey: string,
     mimeType: string,
+    { cacheControl }: WriteOptions = {},
   ): Promise<StoredFile> {
     const client = await this.getClient();
     const { UploadId } = await client.send(
@@ -419,6 +543,7 @@ export class S3MediaStorage implements MediaStorage {
         Bucket: this.bucket,
         Key: destKey,
         ContentType: mimeType,
+        CacheControl: cacheControl,
       }),
     );
 
@@ -464,11 +589,15 @@ export class S3MediaStorage implements MediaStorage {
     return { key: destKey, url: this.url(destKey) };
   }
 
-  async openRead(key: string): Promise<Readable | null> {
+  async openRead(key: string, range?: ByteRange): Promise<Readable | null> {
     const client = await this.getClient();
     try {
       const out = await client.send(
-        new this.sdk.GetObjectCommand({ Bucket: this.bucket, Key: key }),
+        new this.sdk.GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Range: range && `bytes=${range.start}-${range.end}`,
+        }),
       );
       return out.Body as Readable;
     } catch (err) {

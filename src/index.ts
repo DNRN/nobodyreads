@@ -451,7 +451,9 @@ export type {
   MediaStorage,
   StoredFile,
   StorageConfig,
+  WriteOptions,
 } from "./media/storage.js";
+export type { ByteRange } from "./media/range.js";
 // Hosts deleting a tenant must also drop its in-flight chunked uploads; the
 // part-key layout is the engine's, so the host calls this instead.
 export { discardUploadSessions } from "./media/upload/session.js";

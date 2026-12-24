@@ -1,7 +1,7 @@
 import { and, eq, lt, count } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { Database } from "../../db/index.js";
-import type { MediaStorage } from "../storage.js";
+import { composeRoundKeys, type MediaStorage } from "../storage.js";
 import { uploadSession, uploadSessionPart } from "../schema.js";
 
 /**
@@ -11,12 +11,7 @@ import { uploadSession, uploadSessionPart } from "../schema.js";
  */
 export const UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
 
-/**
- * Default largest accepted file. 500 MB splits into 30 parts, inside the
- * 32-source ceiling of GCS `compose` — raising it past 32 × 16 MiB (512 MiB)
- * makes uploads fail on GCS-backed hosts, which upload sessions refuse up front
- * via `MediaStorage.maxParts`.
- */
+/** Default largest accepted audio file. */
 export const DEFAULT_MAX_UPLOAD_BYTES = 500_000_000;
 
 /** Sessions older than this are swept, parts and all. */
@@ -152,7 +147,7 @@ export async function deleteSessionRows(
     .where(and(eq(uploadSession.sessionId, sessionId), eq(uploadSession.tenantId, tenantId)));
 }
 
-/** Delete every part object a session could have written, then its rows. */
+/** Delete every object a session could have written, then its rows. */
 export async function discardSession(
   db: Database,
   storage: MediaStorage,
@@ -163,7 +158,7 @@ export async function discardSession(
     partKey(keyPrefix, session.sessionId, n),
   );
   // `delete` ignores missing objects, so never-sent parts cost nothing.
-  await Promise.all(keys.map((k) => storage.delete(k)));
+  await Promise.all([...keys, ...composeRoundKeys(keys)].map((k) => storage.delete(k)));
   await deleteSessionRows(db, session.tenantId, session.sessionId);
 }
 

@@ -368,6 +368,12 @@ Configured via `config/storage.config.json` (or `STORAGE_CONFIG` env var), not e
 
 Upload metadata is recorded in the `media` table. Site settings (logo, favicon, OG image) can reference media keys, resolved to public URLs at render time via `resolveMediaValue()`.
 
+A host with a backend of its own implements `MediaStorage`. Besides whole-buffer
+`put`, it has to stream a file from disk (`putFile`), join uploaded parts
+(`assemble`) and read a byte range (`openRead(key, { start, end })`, both ends
+included). All three writes take a `cacheControl`. A key is never rewritten once
+something points at it, so a host may mark its files immutable.
+
 ---
 
 ## Email subscriptions

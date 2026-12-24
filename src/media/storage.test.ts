@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, rm, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import { LocalMediaStorage } from "./storage.js";
 
 /**
@@ -83,6 +84,33 @@ describe("LocalMediaStorage.serve", () => {
     const res = await fetch(`${base}/..%2F..%2Fetc%2Fpasswd`);
 
     expect(res.status).toBe(404);
+  });
+});
+
+describe("LocalMediaStorage.openRead", () => {
+  it("reads exactly the asked-for bytes, both ends included", async () => {
+    const part = await storage.openRead("ep.mp3", { start: 300, end: 309 });
+
+    expect(await buffer(part!)).toEqual(BODY.subarray(300, 310));
+  });
+});
+
+describe("LocalMediaStorage.putFile", () => {
+  it("copies a file into place, over what was there, and leaves the original", async () => {
+    const source = join(dir, "work.mp4");
+    await writeFile(source, "second attempt");
+    await storage.put("video/v1/playback.mp4", Buffer.from("first, longer attempt"), "video/mp4");
+
+    await storage.putFile("video/v1/playback.mp4", source, "video/mp4");
+
+    expect(await readFile(join(dir, "video/v1/playback.mp4"), "utf8")).toBe("second attempt");
+    expect(await readFile(source, "utf8")).toBe("second attempt");
+  });
+
+  it("leaves nothing behind when the source is missing", async () => {
+    await expect(storage.putFile("v/a.mp4", join(dir, "nope"), "video/mp4")).rejects.toThrow();
+
+    expect(await readdir(join(dir, "v"))).toEqual([]);
   });
 });
 

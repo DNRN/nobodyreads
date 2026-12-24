@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import JSZip from "jszip";
 import type { MediaStorage, StoredFile } from "../../../media/storage.js";
 import { createTestDb, type TestDb } from "../../../test/db.js";
-import { upsertPage, listAllPages, listMedia } from "../../../content/db.js";
+import { insertMedia, upsertPage, listAllPages, listMedia } from "../../../content/db.js";
 import type { Page } from "../../../content/types.js";
 
 /**
@@ -308,6 +308,37 @@ describe("createImportRoutes", () => {
     expect(await listMedia(t.db, TENANT, (key) => key)).toHaveLength(0);
     expect(deleted).toEqual([job.manifest[0].key]);
     expect((await app.request(`/import/job/${jobId}`)).status).toBe(404);
+  });
+
+  it("discards only this tenant's own files, whatever the manifest that comes back says", async () => {
+    const { t, deleted, app } = await setup();
+    const theirs = {
+      id: "theirs",
+      storageKey: "tenants/t2/theirs.png",
+      originalName: "theirs.png",
+      mimeType: "image/png",
+      size: 1,
+    };
+    await insertMedia(t.db, theirs, "t2");
+    generateImportProposal.mockImplementation(async () => proposalFromCall());
+    const { jobId } = await startDeck(app);
+    const [staged] = (await waitForJob(app, jobId)).manifest;
+
+    const res = await app.request("/import/discard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        manifest: [
+          { ...staged, key: theirs.storageKey },
+          { ...staged, key: theirs.storageKey, mediaId: theirs.id },
+        ],
+      }),
+    });
+
+    expect(await res.json()).toEqual({ discarded: 1 });
+    expect(deleted).toEqual([staged.key]);
+    expect(await listMedia(t.db, TENANT, (key) => key)).toHaveLength(0);
+    expect(await listMedia(t.db, "t2", (key) => key)).toHaveLength(1);
   });
 
   it("marks a slug collision with existing pages in validation", async () => {

@@ -6,7 +6,7 @@
 // written in the HTML to the `/media/{key}` url the proposal's markdown must
 // use. Staging happens at generate time, not apply time, because the review
 // preview has to show real images; a discarded run cleans up through the
-// returned keys.
+// returned media ids.
 
 import { randomUUID } from "node:crypto";
 import { posix as posixPath } from "node:path";

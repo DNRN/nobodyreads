@@ -101,4 +101,23 @@ describe("new-post notification payload", () => {
     expect(sent[0].html).toContain("Listen · 45 min");
     expect(sent[0].text).toContain("Listen · 45 min: https://example.com/posts/episode-one");
   });
+
+  it("announces a video as one, with its poster linking to the post", async () => {
+    const { provider, sent } = captureProvider();
+
+    await sendNewPostNotification(
+      provider,
+      "https://example.com",
+      "Example",
+      { title: "On <film>", slug: "on-film", excerpt: "", format: "video", durationSeconds: 720, posterUrl: "/media/poster.jpg" },
+      subscribers,
+    );
+
+    expect(sent[0].subject).toBe("New video: On <film>");
+    expect(sent[0].html).toContain("Watch · 12 min");
+    // A mail client has no site to resolve a path against.
+    expect(sent[0].html).toMatch(
+      /<a href="https:\/\/example\.com\/posts\/on-film">\s*<img src="https:\/\/example\.com\/media\/poster\.jpg" alt="Watch: On &lt;film&gt;"/,
+    );
+  });
 });

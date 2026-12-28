@@ -10,6 +10,7 @@
    * <form>, so its named radios never ride along on a no-JS submit.
    */
   import type { PageKind, PostFormat } from "nobodyreads";
+  import { postFormat } from "nobodyreads/post-formats";
   import { shareIntentUrls } from "nobodyreads/share-links";
 
   type AccessTier = "public" | "members" | "paid";
@@ -88,6 +89,7 @@
     }
   });
 
+  const spec = $derived(postFormat(format));
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const canEmail = $derived(kind === "post" && emailEnabled && subscriberCount > 0 && !notifiedAt);
   const intents = $derived(shareIntentUrls(url, title));
@@ -136,7 +138,7 @@
             disabled={busy}
             onclick={() => onKindChange("post")}
           >
-            <span class="nbr-publish-typecard-title">{format === "audio" ? "Episode" : "Post"}</span>
+            <span class="nbr-publish-typecard-title">{spec.noun[0].toUpperCase()}{spec.noun.slice(1)}</span>
             <span class="nbr-publish-typecard-desc">
               {postHint}
             </span>
@@ -145,12 +147,12 @@
             type="button"
             class="nbr-publish-typecard"
             aria-pressed={kind === "page"}
-            disabled={busy || format === "audio"}
+            disabled={busy || format !== "text"}
             onclick={() => onKindChange("page")}
           >
             <span class="nbr-publish-typecard-title">Page</span>
             <span class="nbr-publish-typecard-desc">
-              {format === "audio" ? "Switch the format to text first" : pageHint}
+              {format !== "text" ? "Switch the format to text first" : pageHint}
             </span>
           </button>
         </div>
@@ -204,10 +206,10 @@
 
         <label class="nbr-check">
           <input type="checkbox" bind:checked={inFeed} />
-          <span>{format === "audio" ? "Podcast apps (Apple, Spotify…)" : "Feed apps (RSS)"}</span>
+          <span>{spec.feed.label}</span>
         </label>
-        {#if format === "audio" && accessTier !== "public" && inFeed}
-          <p class="hint">Only public episodes appear in podcast apps; this one stays on your {siteNoun}.</p>
+        {#if spec.feed.publicOnly && accessTier !== "public" && inFeed}
+          <p class="hint">Only public {spec.noun}s appear in podcast apps; this one stays on your {siteNoun}.</p>
         {/if}
       {:else if kind === "page"}
         <label class="nbr-check">

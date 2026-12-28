@@ -127,9 +127,10 @@ async function denied(
  * checked by every consumer forever, and one that forgets leaks the body. The
  * page object simply no longer *contains* the paid text.
  *
- * The same goes for an episode's audio: its media id is enough to guess the
- * file's URL (storage keys are built from it), so a gated page loses the
- * reference entirely and renders — and serializes — as a plain teaser.
+ * The same goes for an episode's audio and a post's video: a reference to the
+ * file leads to it, so a gated page loses the reference entirely and renders —
+ * and serializes — as a plain teaser. A video's poster goes with it: it is a
+ * frame of what the reader hasn't paid for, stored beside the video.
  */
 export function redactPage(
   page: Page,
@@ -141,6 +142,7 @@ export function redactPage(
     ...page,
     content: buildTeaser(page, { words: options.teaserWords }),
     episode: null,
+    video: null,
   };
 }
 

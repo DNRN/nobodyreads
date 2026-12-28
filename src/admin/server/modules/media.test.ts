@@ -92,11 +92,15 @@ describe("POST /media/upload", () => {
 
   it("points at the create menu only where its entry is", async () => {
     const audio = () => new File([new Uint8Array(8)], "ep.mp3", { type: "audio/mpeg" });
+    const video = new File([new Uint8Array(8)], "clip.mp4", { type: "video/mp4" });
+    const videoPipeline = { accept: () => ({ ok: true as const }), start: () => {} };
 
     const offered = await upload(mount(), audio());
+    const videoOffered = await upload(mount({ videoPipeline }), video);
     const notOffered = await upload(mount({ offeredFormats: () => ["text"] }), audio());
 
     expect(Failed.parse(await offered.json()).error).toContain("New post ▾ → Audio episode");
+    expect(Failed.parse(await videoOffered.json()).error).toContain("New post ▾ → Video");
     expect(Failed.parse(await notOffered.json()).error).toBe("Audio can't be uploaded here.");
   });
 

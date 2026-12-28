@@ -18,6 +18,14 @@ export function resolveSiteUrl(siteUrl?: string): string {
   ).replace(/\/$/, "");
 }
 
+/**
+ * A URL as something outside the site needs it: absolute. Storage hands out a
+ * path for a local file and a full URL for one in a bucket.
+ */
+export function absoluteUrl(url: string, siteUrl: string): string {
+  return /^https?:\/\//i.test(url) ? url : `${siteUrl}${url.startsWith("/") ? "" : "/"}${url}`;
+}
+
 /** Resolve the site's display name, used in `og:site_name`, feeds and emails. */
 export function resolveSiteName(siteName?: string): string {
   return siteName || process.env.SITE_NAME || "nobodyreads.me";

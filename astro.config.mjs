@@ -37,6 +37,8 @@ export default defineConfig({
         { find: /^nobodyreads\/slugify$/, replacement: r("./src/shared/slugify.ts") },
         { find: /^nobodyreads\/duration$/, replacement: r("./src/shared/duration.ts") },
         { find: /^nobodyreads\/share-links$/, replacement: r("./src/shared/share-links.ts") },
+        { find: /^nobodyreads\/post-formats$/, replacement: r("./src/content/formats.ts") },
+        { find: /^nobodyreads\/upload-client$/, replacement: r("./src/media/upload/client.ts") },
         { find: /^nobodyreads\/collection-template$/, replacement: r("./src/content/collection-template.ts") },
         { find: /^nobodyreads\/collection-presets$/, replacement: r("./src/content/collection-presets.ts") },
         { find: /^nobodyreads\/storage$/, replacement: r("./src/media/storage.ts") },

@@ -1,6 +1,6 @@
 ---
 import AdminLayout from "../../../layouts/AdminLayout.astro";
-import { requireAdminContext } from "nobodyreads/astro/context";
+import { offeredPostFormats, requireAdminContext } from "nobodyreads/astro/context";
 import { initDb, listMedia } from "nobodyreads";
 import { createMediaStorage } from "nobodyreads/storage";
 
@@ -30,8 +30,14 @@ function isImage(mimeType: string): boolean {
   return mimeType.startsWith("image/");
 }
 
-// Visible before it is billable: episodes make this number grow fast.
+// Visible before it is billable: episodes and videos make this number grow fast.
 const totalBytes = items.reduce((sum, item) => sum + item.size, 0);
+
+// "audio or video": what is uploaded in a post instead.
+const postMedia = offeredPostFormats(ctx)
+  .filter((f) => f.needs)
+  .map((f) => f.label.toLowerCase())
+  .join(" or ");
 ---
 <AdminLayout title="Media — Admin" adminBase={ctx.adminBase} siteBase={ctx.siteBase}>
   <main class="container">
@@ -61,7 +67,10 @@ const totalBytes = items.reduce((sum, item) => sum + item.size, 0);
             <label class="media-upload-label" for="media-file-input" id="media-upload-label">
               <span class="media-upload-icon">+</span>
               <span class="media-upload-text">Click to upload or drag &amp; drop files here</span>
-              <span class="media-upload-hint">Images and PDF &mdash; max 50 MB. Audio is uploaded from a post's settings.</span>
+              <span class="media-upload-hint">
+                Images and PDF &mdash; max 50 MB.
+                {postMedia && `For ${postMedia}, start a new post.`}
+              </span>
             </label>
             <input
               type="file"
@@ -134,6 +143,7 @@ const totalBytes = items.reduce((sum, item) => sum + item.size, 0);
             <div class="media-card-info">
               <span class="media-card-name" title={m.originalName}>{m.originalName}</span>
               <span class="media-card-meta">{formatSize(m.size)} &middot; {formatDate(m.createdAt)}</span>
+              {m.status !== "ready" && <span class="media-card-status">{m.failureReason ?? "Processing…"}</span>}
             </div>
             <div class="media-card-actions">
               <button
@@ -361,6 +371,10 @@ const totalBytes = items.reduce((sum, item) => sum + item.size, 0);
       font-size: 0.75em;
       opacity: 0.6;
     }
+    .media-card-status {
+      font-size: 0.75em;
+      font-weight: 500;
+    }
     .media-card-actions {
       padding: 0.5rem 0.75rem;
       display: flex;
@@ -489,6 +503,7 @@ const totalBytes = items.reduce((sum, item) => sum + item.size, 0);
           '<div class="media-card-info">' +
           '<span class="media-card-name" title="' + escapeHtml(m.originalName) + '">' + escapeHtml(m.originalName) + "</span>" +
           '<span class="media-card-meta">' + formatSize(m.size) + " \u00b7 " + formatDate(m.createdAt) + "</span>" +
+          (m.status === "ready" ? "" : '<span class="media-card-status">' + escapeHtml(m.failureReason || "Processing\u2026") + "</span>") +
           "</div>" +
           '<div class="media-card-actions">' +
           '<button type="button" class="btn btn-ghost media-copy-btn" data-url="' + escapeHtml(m.url) + '" title="Copy URL">Copy URL</button>' +

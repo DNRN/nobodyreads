@@ -5,7 +5,7 @@ import { DEFAULT_TENANT_ID } from "../shared/types.js";
 import { listPodcastEpisodes } from "./db.js";
 import { toRfc822 } from "./feed.js";
 import { escapeHtml } from "../shared/http.js";
-import { resolveSiteUrl, resolveSiteName } from "../shared/site-url.js";
+import { absoluteUrl, resolveSiteUrl, resolveSiteName } from "../shared/site-url.js";
 import {
   getSiteSettings,
   resolveMediaValue,
@@ -25,11 +25,6 @@ export interface PodcastFeedOptions {
   siteUrl?: string;
   siteName?: string;
   siteTagline?: string;
-}
-
-/** A media URL as a podcatcher needs it: absolute, whatever storage returned. */
-function absolute(url: string, siteUrl: string): string {
-  return /^https?:\/\//i.test(url) ? url : `${siteUrl}${url.startsWith("/") ? "" : "/"}${url}`;
 }
 
 function itemXml(
@@ -85,7 +80,7 @@ export function createPodcastFeedRoutes(options: PodcastFeedOptions): Hono {
 
     const show = resolvePodcastSettings(await getSiteSettings(db, tenantId));
     const storage = createMediaStorage();
-    const mediaUrl = (key: string) => absolute(storage.url(key), siteUrl);
+    const mediaUrl = (key: string) => absoluteUrl(storage.url(key), siteUrl);
 
     const channelUrl = `${siteUrl}${urlPrefix}`;
     const feedUrl = `${channelUrl}/podcast.xml`;
@@ -107,7 +102,7 @@ export function createPodcastFeedRoutes(options: PodcastFeedOptions): Hono {
       : "";
     const image = artwork
       ? `
-    <itunes:image href="${escapeHtml(absolute(artwork, siteUrl))}"/>`
+    <itunes:image href="${escapeHtml(absoluteUrl(artwork, siteUrl))}"/>`
       : "";
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>

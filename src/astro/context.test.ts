@@ -82,7 +82,8 @@ describe("buildAdminNav", () => {
 
 describe("buildCreateMenu", () => {
   it("starts a text post on the main click and offers every format, each to its own editor", () => {
-    const menu = buildCreateMenu({ adminBase: "/admin", editorBase: "/admin/editor" });
+    const offeredFormats = POST_FORMATS.map((f) => f.id);
+    const menu = buildCreateMenu({ adminBase: "/admin", editorBase: "/admin/editor", offeredFormats });
     expect(menu.primary.href).toBe("/admin/editor/new");
 
     const formatItems = menu.items.slice(0, POST_FORMATS.length);
@@ -93,6 +94,7 @@ describe("buildCreateMenu", () => {
       [
         "Dated. On your site, by email, in feed apps.",
         "Recording first. On your site, by email, in podcast apps.",
+        "Video first. On your site, by email, in feed apps.",
         "Standalone, like About. Never emailed.",
         "Turn an existing site or document into drafts",
       ]
@@ -126,8 +128,17 @@ describe("a site that doesn't offer every format", () => {
     expect(offeredPostFormats(ctx).map((f) => f.id)).toEqual(["text"]);
   });
 
+  it("has video only when the host says so", () => {
+    const { offeredFormats: _, ...unsaid } = ctx;
+
+    expect(buildCreateMenu(unsaid).items.map((i) => i.id)).toEqual(["text", "audio", "page", "import"]);
+    expect(buildStartCards(unsaid).map((c) => c.id)).toEqual(["text", "audio"]);
+    expect(offeredPostFormats(unsaid).map((f) => f.id)).toEqual(["text", "audio"]);
+  });
+
   it("still shows a post's own format in its editor", () => {
     expect(offeredPostFormats(ctx, "audio").map((f) => f.id)).toEqual(["text", "audio"]);
+    expect(offeredPostFormats(ctx, "video").map((f) => f.id)).toEqual(["text", "video"]);
   });
 
   it("always offers text, which every other format can fall back to", () => {
@@ -152,16 +163,20 @@ describe("buildStartCards", () => {
   });
 
   it("shows the host's upcoming formats as unlinked notes until the site offers them", () => {
-    const upcomingFormats = [
-      { id: "audio", label: "Audio", hint: "Announced before it shipped." },
-      { id: "video", label: "Video", hint: "On your plot, by email, in feed apps." },
-    ];
-    const before = buildStartCards({ editorBase: "/admin/editor", offeredFormats: ["text"], upcomingFormats });
-    const after = buildStartCards({ editorBase: "/admin/editor", offeredFormats: ["text", "audio"], upcomingFormats });
+    const upcomingFormats = [{ id: "video", label: "Video", hint: "On your plot, by email, in feed apps." }];
+    const before = buildStartCards({ editorBase: "/admin/editor", offeredFormats: ["text", "audio"], upcomingFormats });
+    const after = buildStartCards({ editorBase: "/admin/editor", offeredFormats: ["text", "audio", "video"], upcomingFormats });
 
-    expect(before.map((c) => [c.label, !!c.href])).toEqual([["Write", true], ["Audio", false], ["Video", false]]);
-    expect(after.map((c) => [c.label, !!c.href])).toEqual([["Write", true], ["Record", true], ["Video", false]]);
-    expect(after.at(-1)).toEqual({ id: "video", label: "Video", hint: "On your plot, by email, in feed apps." });
+    expect(before.map((c) => [c.label, c.href])).toEqual([
+      ["Write", "/admin/editor/new"],
+      ["Record", "/admin/editor/new?format=audio"],
+      ["Video", undefined],
+    ]);
+    expect(after.map((c) => [c.label, c.href])).toEqual([
+      ["Write", "/admin/editor/new"],
+      ["Record", "/admin/editor/new?format=audio"],
+      ["Film", "/admin/editor/new?format=video"],
+    ]);
   });
 });
 

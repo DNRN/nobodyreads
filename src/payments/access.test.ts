@@ -357,14 +357,16 @@ describe("redactPage", () => {
     expect(p.content).toContain("The secret body.");
   });
 
-  it("drops a gated episode's audio reference along with its body", async () => {
-    // The media id alone is enough to guess the file's URL, so it must not
-    // survive into anything rendered or serialized for a teaser viewer.
-    const episode = { audioMediaId: "m-secret", number: 3, season: 1 };
-    const p = makePage({ accessTier: "members", episode });
+  it.each([
+    ["episode's audio", { episode: { audioMediaId: "m-secret", number: 3, season: 1 } }],
+    ["video", { video: { mediaId: "m-secret" } }],
+  ])("drops a gated post's %s along with its body", async (_label, file: Partial<Page>) => {
+    // A reference to the file leads to it, so it must not survive into anything
+    // rendered or serialized for a teaser viewer.
+    const p = makePage({ accessTier: "members", ...file });
     const decision = await resolvePageAccess(t.db, p, TENANT, null);
 
-    expect(redactPage(p, decision).episode).toBeNull();
+    expect(JSON.stringify(redactPage(p, decision))).not.toContain("m-secret");
   });
 
   it("keeps the episode for a viewer who may hear it", async () => {

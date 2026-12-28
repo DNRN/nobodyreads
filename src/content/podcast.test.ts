@@ -85,6 +85,7 @@ describe("GET /podcast.xml", () => {
     ["a draft", makeEpisode({ published: false })],
     ["left out of the feed", makeEpisode({ inFeed: false })],
     ["a plain post", makeEpisode({ episode: null })],
+    ["a video", makeEpisode({ episode: null, video: { mediaId: "m1" } })],
     ["missing its audio file", makeEpisode({ episode: { audioMediaId: "m-gone", number: null, season: null } })],
   ])("never lists an episode that is %s", async (_label, page) => {
     await upsertPage(t.db, page, TENANT);

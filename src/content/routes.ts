@@ -51,9 +51,9 @@ export function createBlogApiRoutes(options: BlogApiOptions): Hono {
     // *interface* API group, which already carries `resolveMember`. Explicitly
     // out of scope for Phase 5a.
     if (post.accessTier !== "public") {
-      // `episode: null` for the same reason as `redactPage`: the audio's media
-      // id is enough to guess the file's URL.
-      return c.json({ ...post, content: buildTeaser(post), episode: null, gated: true });
+      // No `episode` or `video`, for the same reason as `redactPage`: a
+      // reference to the file leads to it.
+      return c.json({ ...post, content: buildTeaser(post), episode: null, video: null, gated: true });
     }
 
     return c.json(post);

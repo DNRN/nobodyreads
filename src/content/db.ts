@@ -65,6 +65,7 @@ function toPage(row: PageRow): Page {
             season: row.seasonNumber ?? null,
           }
         : null,
+    video: row.contentType === "video" && row.videoMediaId ? { mediaId: row.videoMediaId } : null,
     notifiedAt: row.notifiedAt ?? null,
   };
 }
@@ -803,13 +804,14 @@ export async function upsertPage(
   tenantId: string
 ): Promise<void> {
   // Written in one place so the insert and update lists below cannot disagree
-  // about what an episode is. An episode implies audio even when the caller
-  // built the Page without a `format`.
-  const episodeColumns = {
-    contentType: postFormat(p.episode ? "audio" : p.format).contentType,
+  // about what a post is made of. An episode implies audio, and a video video,
+  // even when the caller built the Page without a `format`.
+  const formatColumns = {
+    contentType: postFormat(p.episode ? "audio" : p.video ? "video" : p.format).contentType,
     audioMediaId: p.episode?.audioMediaId ?? null,
     episodeNumber: p.episode?.number ?? null,
     seasonNumber: p.episode?.season ?? null,
+    videoMediaId: p.video?.mediaId ?? null,
   };
   await db
     .insert(page)
@@ -833,7 +835,7 @@ export async function upsertPage(
       inFeed: p.inFeed,
       accessTier: normalizeAccessTier(p.accessTier),
       priceAmount: p.priceAmount ?? null,
-      ...episodeColumns,
+      ...formatColumns,
     })
     .onConflictDoUpdate({
       target: [page.pageId, page.tenantId],
@@ -855,7 +857,7 @@ export async function upsertPage(
         inFeed: p.inFeed,
         accessTier: normalizeAccessTier(p.accessTier),
         priceAmount: p.priceAmount ?? null,
-        ...episodeColumns,
+        ...formatColumns,
       },
     });
 }
@@ -935,13 +937,4 @@ export async function getMediaById(
     .where(and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId)))
     .limit(1);
   return rows.length > 0 ? toMedia(rows[0], urlFn) : null;
-}
-
-/** Delete a media record by id. */
-export async function deleteMediaRecord(
-  db: Database,
-  mediaId: string,
-  tenantId: string
-): Promise<void> {
-  await db.delete(media).where(and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId)));
 }

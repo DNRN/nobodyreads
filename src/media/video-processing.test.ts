@@ -12,6 +12,7 @@ import {
   deleteMedia,
   failVideoProcessing,
   getMediaProgress,
+  getPlayableVideo,
   videoDerivedKeys,
   type VideoPipeline,
   type VideoProcessingEvent,
@@ -285,8 +286,8 @@ describe("deleteMedia", () => {
       .from(media)
       .where(and(eq(media.role, "poster"), eq(media.tenantId, TENANT)));
 
-    await deleteMedia(t.db, storage, PREFIX, TENANT, "theirs");
-    await deleteMedia(t.db, storage, PREFIX, TENANT, posterId);
+    expect(await deleteMedia(t.db, storage, PREFIX, TENANT, "theirs")).toBe(false);
+    expect(await deleteMedia(t.db, storage, PREFIX, TENANT, posterId)).toBe(false);
 
     expect(await rowIds()).toEqual(rows);
     expect(stored).toEqual(files);
@@ -331,5 +332,8 @@ describe("passthroughVideoPipeline", () => {
 
     expect(await progress()).toMatchObject({ status: "ready", width: 2160, height: 3840, durationSeconds: 60 });
     expect(await rowIds()).toEqual(["v1"]);
+    // The upload is what readers get, and there is no poster.
+    expect(await getPlayableVideo(t.db, TENANT, "v1", (key) => key)).toMatchObject({ url: "v1.mp4", posterUrl: null });
+    expect(await getPlayableVideo(t.db, "t2", "v1", (key) => key)).toBeNull();
   });
 });

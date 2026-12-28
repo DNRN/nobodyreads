@@ -241,3 +241,40 @@ describe("episode audio", () => {
     expect(buildMetaTags(makeOptions())).not.toContain("og:audio");
   });
 });
+
+describe("a post's video", () => {
+  const video = {
+    url: "/media/tenants/t/playback.mp4",
+    mimeType: "video/mp4",
+    width: 1080,
+    height: 1920,
+    durationSeconds: 12,
+    posterUrl: "/media/tenants/t/poster.jpg",
+  };
+  const page = makePage({ content: "![A dog](/media/dog.png)" });
+  const siteUrl = "https://alice.example.com";
+  const image = (options: Partial<LayoutOptions>) =>
+    /property="og:image" content="([^"]*)"/.exec(buildMetaTags(makeOptions({ siteUrl, page, ...options })))?.[1];
+
+  it("emits og:video with its type and size, absolutised against the site origin", () => {
+    const tags = buildMetaTags(makeOptions({ siteUrl, video }));
+
+    expect(tags).toContain('property="og:video" content="https://alice.example.com/media/tenants/t/playback.mp4"');
+    expect(tags).toContain('property="og:video:type" content="video/mp4"');
+    expect(tags).toContain('property="og:video:width" content="1080"');
+    expect(tags).toContain('property="og:video:height" content="1920"');
+  });
+
+  it("leaves the size out when the file didn't say", () => {
+    const tags = buildMetaTags(makeOptions({ video: { ...video, width: null, height: null } }));
+
+    expect(tags).toContain("og:video:type");
+    expect(tags).not.toMatch(/og:video:(width|height)/);
+  });
+
+  it("shares its poster, unless the author chose an image", () => {
+    expect(image({ video })).toBe(`${siteUrl}/media/tenants/t/poster.jpg`);
+    expect(image({ video, seo: { ogImage: "/media/cover.jpg" } })).toBe(`${siteUrl}/media/cover.jpg`);
+    expect(image({ video: { ...video, posterUrl: null } })).toBe(`${siteUrl}/media/dog.png`);
+  });
+});

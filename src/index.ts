@@ -416,6 +416,8 @@ export type {
 export type {
   Page,
   Episode,
+  PostVideo,
+  PlayableVideo,
   PageSummary,
   NavItem,
   LinkTarget,

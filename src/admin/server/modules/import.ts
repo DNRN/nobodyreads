@@ -25,7 +25,8 @@ import { IngestError, ingestHtml, ingestUrl, ingestZip } from "../../../import/i
 import { parseManifest, stageMedia, type ManifestEntry } from "../../../import/manifest.js";
 import { parsePublicProposal, type ImportProposal } from "../../../import/proposal.js";
 import { validateProposal, type ProposalValidation } from "../../../import/validate.js";
-import { deleteMediaRecord, getMediaById, listAllPages } from "../../../content/db.js";
+import { listAllPages } from "../../../content/db.js";
+import { deleteMedia } from "../../../media/video-processing.js";
 
 /** Uploads above this are refused before buffering the whole multipart body. */
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -229,19 +230,20 @@ export function createImportRoutes(ctx: AdminModuleContext): Hono {
     const body = await c.req.json().catch(() => null);
     const manifest = parseManifest((body as { manifest?: unknown } | null)?.manifest);
     if (!manifest) return c.json({ error: "The manifest did not survive the round-trip." }, 400);
+    if (!ctx.storage) return c.json({ error: "Media storage is not configured." }, 503);
 
     let discarded = 0;
     for (const { mediaId } of manifest) {
-      // The manifest comes back from the client, so its ids only ever look up
-      // this tenant's own rows, and its storage keys aren't used at all: in a
-      // bucket several sites share, one could name another site's file.
-      const staged = await getMediaById(db, mediaId, tenantId, (key) => key);
-      if (!staged) continue;
-      // Storage is best-effort: a missing object must not keep the media row
-      // alive, and a half-deleted import must not fail the whole cleanup.
-      await ctx.storage?.delete(staged.storageKey).catch(() => undefined);
-      await deleteMediaRecord(db, mediaId, tenantId);
-      discarded += 1;
+      // The manifest comes back from the client, so its ids only ever find this
+      // tenant's own files, and its storage keys aren't used at all: in a bucket
+      // several sites share, one could name another site's file.
+      try {
+        if (await deleteMedia(db, ctx.storage, ctx.keyPrefix ?? "", tenantId, mediaId)) discarded += 1;
+      } catch (err) {
+        // One file that won't go stays in the library, for its owner to delete
+        // there. It must not keep the rest from going.
+        console.error(`import discard: ${mediaId} was not deleted:`, err);
+      }
     }
     for (const [id, job] of jobs) {
       if (job.tenantId === tenantId) jobs.delete(id);

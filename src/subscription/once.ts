@@ -1,5 +1,6 @@
 import type { Database } from "../db/index.js";
 import { claimNotification, getMediaById } from "../content/db.js";
+import { resolvePostVideo } from "../content/post-video.js";
 import type { Page } from "../content/types.js";
 import { countSubscribers } from "./db.js";
 import { resolveEmailProvider } from "./email.js";
@@ -29,10 +30,13 @@ export async function notifySubscribersOnce(
   const notifiedAt = await claimNotification(db, post.id, tenantId);
   if (!notifiedAt) return null;
 
-  // An episode's email says how long it is.
+  // An episode's or a video's email says how long it is. A video's also shows
+  // its poster, unless the post is gated: the poster is a frame of what the
+  // reader hasn't paid for, stored beside the video.
   const audio = post.episode
     ? await getMediaById(db, post.episode.audioMediaId, tenantId, (key) => key)
     : null;
+  const video = await resolvePostVideo(db, tenantId, post);
   const sending = notifySubscribers(
     db,
     tenantId,
@@ -41,7 +45,8 @@ export async function notifySubscribersOnce(
       slug: post.slug,
       excerpt: post.excerpt,
       format: post.format,
-      durationSeconds: audio?.durationSeconds ?? null,
+      durationSeconds: (audio ?? video)?.durationSeconds ?? null,
+      posterUrl: (post.accessTier ?? "public") === "public" ? video?.posterUrl : null,
     },
     options
   );

@@ -2,7 +2,7 @@
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import { contentListHref, requireAdminContext } from "nobodyreads/astro/context";
 import { initDb, listAllPages, listMedia, postFormat, resolveSiteName, type Page } from "nobodyreads";
-import { formatDuration } from "nobodyreads/duration";
+import { mediaBadge } from "nobodyreads/post-formats";
 
 const ctx = requireAdminContext(Astro.locals);
 const siteNoun = ctx.vocabulary?.siteNoun ?? "site";
@@ -62,18 +62,12 @@ const intro =
 const newHref = `${ctx.editorBase}/new${filter === "page" ? "?kind=page" : ""}`;
 const isEmpty = kinds.every((kind) => groups[kind].length === 0);
 
-// Episodes show their length in the list; an audio draft without its file says
-// so, since publishing waits for it. Media is only read when there are any.
-const durations = new Map<string, number | null>();
-if (groups.post.some((p) => p.format === "audio")) {
-  for (const m of await listMedia(db, ctx.tenantId, (key) => key)) durations.set(m.id, m.durationSeconds ?? null);
-}
-function formatBadge(p: Page): string | null {
-  if (p.format !== "audio") return null;
-  if (!p.episode) return "needs audio";
-  const seconds = durations.get(p.episode.audioMediaId);
-  return seconds ? formatDuration(seconds) : null;
-}
+// Episodes and videos show their length in the list, or what publishing still
+// waits for. Media is only read when there are any.
+const library = groups.post.some((p) => p.episode || p.video)
+  ? await listMedia(db, ctx.tenantId, (key) => key)
+  : [];
+const files = new Map(library.map((m) => [m.id, m] as const));
 ---
 <AdminLayout
   title={`${heading} — Admin`}
@@ -138,7 +132,8 @@ function formatBadge(p: Page): string | null {
               </thead>
               <tbody>
                 {items.map((p) => {
-                  const badge = formatBadge(p);
+                  const spec = postFormat(p.format);
+                  const badge = mediaBadge(p, files.get(p.episode?.audioMediaId ?? p.video?.mediaId ?? ""));
                   return (
                   <tr>
                     <td>
@@ -148,12 +143,8 @@ function formatBadge(p: Page): string | null {
                     {kind === "post" && (
                       <td class="cell-format">
                         <span class="editor-format">
-                          {p.format === "audio" ? (
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
-                          ) : (
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h12M4 18h14"/></svg>
-                          )}
-                          {p.format === "audio" ? "Audio" : "Text"}
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={spec.icon}/></svg>
+                          {spec.label}
                         </span>
                         {badge && <span class="badge badge-format">{badge}</span>}
                       </td>

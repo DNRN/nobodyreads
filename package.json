@@ -44,6 +44,14 @@
       "types": "./dist/shared/share-links.d.ts",
       "import": "./dist/shared/share-links.js"
     },
+    "./post-formats": {
+      "types": "./dist/content/formats.d.ts",
+      "import": "./dist/content/formats.js"
+    },
+    "./upload-client": {
+      "types": "./dist/media/upload/client.d.ts",
+      "import": "./dist/media/upload/client.js"
+    },
     "./collection-template": {
       "types": "./dist/content/collection-template.d.ts",
       "import": "./dist/content/collection-template.js"

@@ -1,5 +1,5 @@
 import type { Database } from "../db/index.js";
-import type { LayoutOptions, Page } from "../content/types.js";
+import type { LayoutOptions, Page, PlayableVideo } from "../content/types.js";
 import type { AccessDecision } from "../payments/types.js";
 import type { SiteTemplateDefinition } from "../template/types.js";
 import {
@@ -10,6 +10,7 @@ import {
   getMediaById,
   findRedirectTarget,
 } from "../content/db.js";
+import { resolvePostVideo } from "../content/post-video.js";
 import { renderContent } from "../content/render.js";
 import { deriveExcerpt } from "../shared/excerpt.js";
 import { heroMetaLine } from "../content/templates.js";
@@ -54,6 +55,8 @@ export interface PageView {
   isOwner: boolean;
   /** The player for an episode the viewer may hear; null for everything else. */
   episode: EpisodeView | null;
+  /** The player for a video the viewer may watch; null for everything else. */
+  video: PlayableVideo | null;
   /**
    * Set when nothing lives at the requested address but published content
    * did and moved (ADR 0003): its current URL under this context's prefix. A
@@ -133,6 +136,7 @@ export async function resolvePageView(
       signedIn: viewer.member !== null,
       isOwner: viewer.isOwner,
       episode: null,
+      video: null,
       redirectTo: moved ? pagePath(moved, ctx.urlPrefix) : null,
       layout: {
         title: `Not found — ${ctx.siteName}`,
@@ -197,8 +201,8 @@ export async function resolvePageView(
       })
     : "";
 
-  // From the redacted page: a gated episode has already lost its audio
-  // reference, so it resolves to no player without a check of its own here.
+  // Both players come from the redacted page: a gated post has already lost the
+  // reference to its file, so it resolves to no player without a check here.
   let episode: EpisodeView | null = null;
   if (page.episode) {
     const storage = createMediaStorage();
@@ -217,6 +221,7 @@ export async function resolvePageView(
       };
     }
   }
+  const video = await resolvePostVideo(db, ctx.tenantId, page);
 
   return {
     page,
@@ -229,6 +234,7 @@ export async function resolvePageView(
     signedIn: viewer.member !== null,
     isOwner: viewer.isOwner,
     episode,
+    video,
     redirectTo: null,
     layout: {
       // A home page has no title of its own — the site's name is its name, and
@@ -252,6 +258,7 @@ export async function resolvePageView(
       seo: page.seo,
       page,
       audio: episode ? { url: episode.audioUrl, type: episode.mimeType } : undefined,
+      video: video ?? undefined,
       tenantId: ctx.tenantId,
       urlPrefix: ctx.urlPrefix,
       siteUrl: ctx.siteUrl,

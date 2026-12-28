@@ -45,13 +45,14 @@ CREATE TABLE IF NOT EXISTS page (
   -- in pageFormSchema and coerced in toPage() instead.
   access_tier      TEXT NOT NULL DEFAULT 'public',
   price_amount     INTEGER,
-  -- NULL (a plain post) | 'audio' (an episode). No CHECK, same reason as
-  -- access_tier; toPage() only treats a row as an episode when this says
-  -- 'audio' AND audio_media_id is set.
+  -- NULL (a plain post) | 'audio' (an episode) | 'video'. No CHECK, same
+  -- reason as access_tier; toPage() only treats a row as an episode when this
+  -- says 'audio' AND audio_media_id is set, and as a video likewise.
   content_type     TEXT,
-  audio_media_id   TEXT,
+  audio_media_id TEXT,
   episode_number   INTEGER,
   season_number    INTEGER,
+  video_media_id TEXT,
   -- When subscribers were emailed about this post (ISO); NULL = never. Written
   -- only by claimNotification so a post is emailed at most once.
   notified_at      TEXT,
@@ -340,8 +341,8 @@ CREATE TABLE IF NOT EXISTS payment_customer (
 -- Recreated on every boot so it always matches the current `page` shape.
 -- ADD ANY NEW `page` COLUMN HERE TOO — the list is explicit on purpose, so a
 -- future sensitive column is withheld by default rather than auto-exposed.
--- `audio_media_id` is withheld on purpose: joined to `media` it yields the file
--- behind a gated episode.
+-- `audio_media_id` and `video_media_id` are withheld on purpose: joined to
+-- `media` they yield the file behind a gated episode or video.
 DROP VIEW IF EXISTS page_public;
 CREATE VIEW page_public AS
 SELECT page_id, tenant_id, slug, title, excerpt, tags, date, updated,

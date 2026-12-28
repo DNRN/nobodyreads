@@ -1,16 +1,17 @@
 /**
- * Manual smoke test for AI theme generation. Hits a live provider (any
- * OpenAI-compatible endpoint) with a few sample prompts and reports, per prompt,
- * whether the merged+validated theme is OK and how many light/dark tokens the
- * model actually set.
+ * Manual smoke test for AI theme generation. Hits the provider the site is
+ * configured with (AI_PROVIDER, OPENAI_API_KEY, OPENAI_BASE_URL and
+ * AI_THEME_MODEL in your env/.env) with a few sample prompts and reports, per
+ * prompt, whether the merged+validated theme is OK and how many light/dark
+ * tokens the model actually set.
  *
  * Not part of the build or `npm test` — it makes real network calls and needs
- * credentials. Run with: `npm run theme:smoke` (reads OPENAI_API_KEY,
- * OPENAI_BASE_URL and AI_THEME_MODEL from your env/.env).
+ * credentials. Run with: `npm run theme:smoke`.
  */
 import "dotenv/config";
-import { AIGenerate } from "../src/api/ai/ai.js";
+import { resolveAiProviderConfig } from "../src/api/ai/config.js";
 import { generateTheme } from "../src/api/ai/generate-theme.js";
+import { createThemeProvider } from "../src/api/ai/provider.js";
 import { DEFAULT_TEMPLATE } from "../src/template/defaults.js";
 
 const PROMPTS = [
@@ -19,9 +20,9 @@ const PROMPTS = [
 	"brutalist zine",
 ];
 
-const { OPENAI_API_KEY, OPENAI_BASE_URL, AI_THEME_MODEL } = process.env;
-if (!OPENAI_API_KEY || !OPENAI_BASE_URL || !AI_THEME_MODEL) {
-	console.error("Set OPENAI_API_KEY, OPENAI_BASE_URL and AI_THEME_MODEL in your env/.env");
+const ai = resolveAiProviderConfig();
+if (!ai) {
+	console.error("No AI provider is configured. Set OPENAI_API_KEY in your env/.env");
 	process.exit(1);
 }
 
@@ -31,12 +32,12 @@ function countTokens(tokens: Record<string, string | null> | null | undefined): 
 	return Object.values(tokens).filter((value) => value != null).length;
 }
 
-const gen = AIGenerate(OPENAI_API_KEY, OPENAI_BASE_URL, AI_THEME_MODEL);
-console.log("MODEL:", AI_THEME_MODEL);
+const provider = createThemeProvider(ai);
+console.log("MODEL:", ai.model);
 
 for (const prompt of PROMPTS) {
 	try {
-		const result = await generateTheme(gen, DEFAULT_TEMPLATE, prompt);
+		const result = await generateTheme(provider, DEFAULT_TEMPLATE, prompt);
 		const light = countTokens(result.diff.tokens?.light);
 		const dark = countTokens(result.diff.tokens?.dark);
 		const status = result.ok ? "OK " : "BAD";

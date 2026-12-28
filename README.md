@@ -467,7 +467,8 @@ The generated files are git-ignored (`build:client` regenerates them, and the pr
 | `npm run start` | Start production server |
 | `npm run post -- <file>` | Publish a Markdown file to the database |
 | `npm run site:bootstrap` | Bootstrap a new site with default content |
-| `npm run site:use-minimal-css` | Switch to minimal CSS theme |
+| `npm run site:use-minimal-css` | Publish the default template on every site in the database (earlier looks stay in the history) |
+| `npm run site:remove-site-script` | Publish the current template without its custom JavaScript |
 | `npm test` | Run tests (Vitest) |
 | `npm run typecheck` | Type-check without emitting |
 

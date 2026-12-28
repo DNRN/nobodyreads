@@ -121,7 +121,7 @@
     "pretest": "npm run generate:schema",
     "test": "vitest run",
     "pretypecheck": "npm run generate:schema",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.client.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.client.json && tsc --noEmit -p tsconfig.scripts.json",
     "post": "tsx scripts/publish.ts"
   },
   "keywords": [

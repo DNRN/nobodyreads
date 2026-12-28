@@ -146,3 +146,121 @@ describe("extractOutline — plain document", () => {
     expect(outline.images).toEqual(["billede.jpg", "https://cdn.example.net/fjern.png"]);
   });
 });
+
+describe("extractOutline — anything less than a whole page", () => {
+  const content = '<h1>Tørring</h1><p>Skær dem tynde.</p><img src="bakke.jpg" alt="En bakke">';
+
+  it.each([
+    ["a pasted piece", content],
+    ["a piece straight from the clipboard", `<meta charset="utf-8"><!--StartFragment-->${content}<!--EndFragment-->`],
+    ["a page that leaves the tags out", `<!doctype html><title>Svampe</title><link rel="icon" href="x.png"><style>p{}</style>${content}`],
+    ["a page without <body>", `<html lang="da"><title>Svampe</title>${content}</html>`],
+    ["a page without <html>", `<head><title>Svampe</title></head><body>${content}</body>`],
+    ["a page that never closes its <head>", `<html><head><title>Svampe</title>${content}`],
+  ])("reads %s to the end, and nothing twice", (_label, html) => {
+    const outline = extractOutline(html);
+
+    expect(outline.sections).toEqual([
+      {
+        heading: "Tørring",
+        blocks: [
+          { type: "text", text: "Skær dem tynde." },
+          { type: "image", src: "bakke.jpg", alt: "En bakke" },
+        ],
+      },
+    ]);
+    expect(outline.images).toEqual(["bakke.jpg"]);
+  });
+
+  it("finds every section of a pasted deck", () => {
+    const outline = extractOutline("<section><h2>Et</h2><p>a</p></section><section><h2>To</h2><p>b</p></section>");
+
+    expect(outline.sections.map((s) => s.heading)).toEqual(["Et", "To"]);
+  });
+
+  it("keeps text that isn't in a block, sentences whole", () => {
+    const outline = extractOutline(
+      'Fundet <b>efter regn</b> i <a href="/skov">skoven</a>, siger <cite>Bo</cite>.<p>Mere.</p>Til sidst: <em>smør</em>.<!-- slut -->',
+    );
+
+    expect(outline.sections).toEqual([
+      {
+        heading: null,
+        blocks: [
+          { type: "text", text: "Fundet efter regn i skoven, siger Bo." },
+          { type: "text", text: "Mere." },
+          { type: "text", text: "Til sidst: smør." },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps a sentence whole when every part of it has its own tag, as Blogger writes", () => {
+    const outline = extractOutline(
+      '<div><span>Det var </span><b>godt</b><span>.</span><div><img src="a.jpg" alt=""></div><i>Smør</i><span>, salt.</span></div>',
+    );
+
+    expect(outline.sections[0].blocks).toEqual([
+      { type: "text", text: "Det var godt." },
+      { type: "image", src: "a.jpg", alt: "" },
+      { type: "text", text: "Smør, salt." },
+    ]);
+  });
+
+  it("keeps labels next to an image apart", () => {
+    const outline = extractOutline('<div><span>Spiselig</span><span>Efterår</span><img src="a.jpg" alt=""></div>');
+
+    expect(outline.sections[0].blocks).toEqual([
+      { type: "text", text: "Spiselig" },
+      { type: "text", text: "Efterår" },
+      { type: "image", src: "a.jpg", alt: "" },
+    ]);
+  });
+
+  it("reads one line break as a space, and two as a new paragraph", () => {
+    const outline = extractOutline("Smør<br>Salt<br><br />\n<br>Ristet brød");
+
+    expect(outline.sections[0].blocks).toEqual([
+      { type: "text", text: "Smør Salt" },
+      { type: "text", text: "Ristet brød" },
+    ]);
+  });
+});
+
+it("reads what stands outside a page's sections too, in order", () => {
+  const outline = extractOutline(
+    "<html><body><article><h1>Svampe</h1><p>Hele artiklen.</p></article>" +
+      "<div><section><h2>Kommentarer</h2><p>Tak!</p></section></div><footer>Skrevet i skuret</footer></body></html>",
+  );
+
+  expect(outline.sections).toEqual([
+    { heading: "Svampe", blocks: [{ type: "text", text: "Hele artiklen." }] },
+    { heading: "Kommentarer", blocks: [{ type: "text", text: "Tak!" }] },
+    { heading: null, blocks: [{ type: "text", text: "Skrevet i skuret" }] },
+  ]);
+});
+
+it("reads a page that ASP.NET wrapped in a form, and still skips a real one", () => {
+  const outline = extractOutline(
+    '<html><body><form id="aspnetForm"><input type="hidden" name="__VIEWSTATE"><h2>Svampe</h2><p>Hele artiklen.</p></form>' +
+      "<form><h1>Nyhedsbrev</h1><label>Din e-mail</label><input><button>Tilmeld</button></form></body></html>",
+  );
+
+  expect(outline.sections).toEqual([{ heading: "Svampe", blocks: [{ type: "text", text: "Hele artiklen." }] }]);
+});
+
+describe("extractOutline — images inside other blocks", () => {
+  const image = { type: "image", src: "a.jpg", alt: "En bakke" };
+  const text = (words: string) => ({ type: "text", text: words });
+
+  it.each([
+    ["a paragraph of its own, as Markdown writes it", '<p><img src="a.jpg" alt="En bakke"></p>', [image]],
+    ["a sentence", '<p>Se <a href="/stor"><img src="a.jpg" alt="En bakke"></a> her.</p>', [text("Se"), image, text("her.")]],
+    ["a list", '<ol><li>Skær <img src="a.jpg" alt="En bakke"></li><li>Tør</li></ol>', [text("Skær"), image, text("Tør")]],
+  ])("keeps the one in %s", (_label, html, blocks) => {
+    const outline = extractOutline(`<!doctype html><html><body>${html}</body></html>`);
+
+    expect(outline.sections).toEqual([{ heading: null, blocks }]);
+    expect(outline.images).toEqual(["a.jpg"]);
+  });
+});

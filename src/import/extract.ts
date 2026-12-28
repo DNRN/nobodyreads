@@ -1,20 +1,23 @@
 // --- Import agent: HTML → DocumentOutline ---
 //
 // A deliberately dumb structural walk. It knows three things: what a section
-// is (a top-level <section>, or — in a plain page — a run of content under
-// an h1–h3), what a block is (prose, list, image, caption, footnote,
+// is (a top-level <section>, and outside those a run of content under an
+// h1–h3), what a block is (prose, list, image, caption, footnote,
 // sub-heading), and what is presentation (scripts, styles, canvases, inline
 // SVG, buttons) and must never reach the model. Everything else is treated
 // generically: a div that contains only inline elements is prose (gallery
-// labels, kickers, eyebrows), a div that contains structure is a container
-// to recurse into. No deck-specific classes are read, on purpose — the same
-// walk must survive the next hand-made export format too.
+// labels, kickers, eyebrows), so is text that sits between blocks, and a div
+// that contains structure is a container to recurse into. No deck-specific
+// classes are read, on purpose — the same walk must survive the next
+// hand-made export format too. Nor does it need a whole page: people paste
+// pieces of one, and HTML lets a page leave out <html>, <head> and <body>.
 
 import { parseHTML } from "linkedom";
 import type { DocumentOutline, OutlineBlock, OutlineSection } from "./types.js";
 
-/** Presentation and interactivity: dropped wholesale, never read. */
+/** Presentation, interactivity and the page's title: dropped wholesale, never read. */
 const SKIP_TAGS: Record<string, true> = {
+  title: true,
   script: true,
   style: true,
   canvas: true,
@@ -51,6 +54,24 @@ const INLINE_TAGS: Record<string, true> = {
   sup: true,
   mark: true,
   time: true,
+  cite: true,
+  q: true,
+  dfn: true,
+  kbd: true,
+  samp: true,
+  var: true,
+  ins: true,
+  del: true,
+  data: true,
+  bdi: true,
+  bdo: true,
+  wbr: true,
+  label: true,
+  font: true,
+  strike: true,
+  big: true,
+  tt: true,
+  nobr: true,
 };
 
 const HEADING_LEVELS: Record<string, number> = { h1: 1, h2: 2, h3: 3 };
@@ -62,36 +83,86 @@ function normalize(text: string | null | undefined): string {
 interface NodeLike {
   nodeType: number;
   localName?: string;
+  textContent: string | null;
   childNodes?: NodeLike[];
 }
 
 interface ElementLike extends NodeLike {
   localName: string;
-  textContent: string | null;
   getAttribute(name: string): string | null;
   querySelectorAll(selector: string): ElementLike[];
 }
 
 /**
- * A div (or figure, article, …) whose element descendants are all inline is
- * one prose run — the gallery labels, kickers, eyebrows and verdict chips
- * that carry real text but no structure.
+ * Whether an element's descendants are all inline. A div (or figure, article,
+ * …) like that is one prose run — the gallery labels, kickers, eyebrows and
+ * verdict chips that carry real text but no structure.
  */
-function isProseLeaf(element: ElementLike): boolean {
-  const descendants = element.querySelectorAll("*");
-  for (const child of descendants) {
+function isProse(element: ElementLike): boolean {
+  for (const child of element.querySelectorAll("*")) {
     if (!INLINE_TAGS[child.localName.toLowerCase()]) return false;
   }
-  return normalize(element.textContent).length > 0;
+  return true;
 }
 
-function collectBlocks(node: NodeLike, blocks: OutlineBlock[]): void {
+/** Read as one block, a paragraph or a list would lose the images in it. */
+function holdsImage(element: ElementLike): boolean {
+  return element.querySelectorAll("img").length > 0;
+}
+
+/** ASP.NET puts the whole page in one form, which it marks with this field. */
+function wrapsPage(element: ElementLike, tag: string): boolean {
+  return tag === "form" && element.querySelectorAll('input[name="__VIEWSTATE"]').length > 0;
+}
+
+/** With `onSection`, a `<section>` is handed over whole instead of read into `blocks`. */
+function collectBlocks(
+  node: NodeLike,
+  blocks: OutlineBlock[],
+  onSection?: (section: ElementLike) => void,
+): void {
+  const addText = (raw: string | null) => {
+    // Two line breaks in a row are how a page without <p> starts a paragraph.
+    for (const paragraph of (raw ?? "").split(/\u2028\s*\u2028/)) {
+      const text = normalize(paragraph);
+      if (text) blocks.push({ type: "text", text });
+    }
+  };
+
+  // Text and inline elements since the last block. They are one sentence if
+  // there is text between the tags (`Found <b>after rain</b>.`), or a tag whose
+  // own text goes on from the last one or into the next (`<b>Found </b><i>it</i>`).
+  // Otherwise they are labels side by side.
+  let loose: NodeLike[] = [];
+  const endLoose = () => {
+    const isSentence = loose.some((part) =>
+      part.nodeType === 3 ? normalize(part.textContent) : /^[\s.,;:!?)]|\s$/.test(part.textContent ?? ""),
+    );
+    if (isSentence) {
+      addText(loose.map((part) => part.textContent ?? "").join(""));
+    } else {
+      for (const part of loose) addText(part.textContent);
+    }
+    loose = [];
+  };
+
   for (const child of node.childNodes ?? []) {
+    if (child.nodeType === 3) loose.push(child);
     if (child.nodeType !== 1) continue;
     const element = child as ElementLike;
     const tag = element.localName.toLowerCase();
 
-    if (SKIP_TAGS[tag]) continue;
+    if (SKIP_TAGS[tag] && !wrapsPage(element, tag)) continue;
+    if (INLINE_TAGS[tag] && isProse(element)) {
+      loose.push(element);
+      continue;
+    }
+    endLoose();
+
+    if (tag === "section" && onSection) {
+      onSection(element);
+      continue;
+    }
 
     const headingLevel = HEADING_LEVELS[tag] ?? null;
     if (headingLevel !== null) {
@@ -100,13 +171,12 @@ function collectBlocks(node: NodeLike, blocks: OutlineBlock[]): void {
       continue;
     }
 
-    if (tag === "p") {
-      const text = normalize(element.textContent);
-      if (text) blocks.push({ type: "text", text });
+    if (tag === "p" && !holdsImage(element)) {
+      addText(element.textContent);
       continue;
     }
 
-    if (tag === "ul" || tag === "ol") {
+    if ((tag === "ul" || tag === "ol") && !holdsImage(element)) {
       const items = (element.childNodes ?? [])
         .filter((item) => item.nodeType === 1 && (item as ElementLike).localName.toLowerCase() === "li")
         .map((item) => normalize((item as ElementLike).textContent))
@@ -138,13 +208,14 @@ function collectBlocks(node: NodeLike, blocks: OutlineBlock[]): void {
       continue;
     }
 
-    if (isProseLeaf(element)) {
-      blocks.push({ type: "text", text: normalize(element.textContent) });
+    if (isProse(element)) {
+      addText(element.textContent);
       continue;
     }
 
-    collectBlocks(element, blocks);
+    collectBlocks(element, blocks, onSection);
   }
+  endLoose();
 }
 
 /** Promote the first heading out of the blocks as the section's title. */
@@ -158,36 +229,38 @@ function toSection(blocks: OutlineBlock[]): OutlineSection {
   };
 }
 
-function sectionElements(document: ElementLike): ElementLike[] {
-  const all = Array.from(document.querySelectorAll("section")) as ElementLike[];
-  const topLevel = all.filter(
-    (element) =>
-      !all.some((other) => other !== element && other.querySelectorAll("section").some((s) => s === element)),
-  );
-  return topLevel.length > 0 ? topLevel : [];
-}
-
-function headingSplitSections(body: NodeLike): OutlineSection[] {
-  const blocks: OutlineBlock[] = [];
-  collectBlocks(body, blocks);
+function readSections(body: NodeLike): OutlineSection[] {
   const sections: OutlineSection[] = [];
-  let current: OutlineBlock[] = [];
-  for (const block of blocks) {
-    if (block.type === "heading") {
-      if (current.length > 0) sections.push(toSection(current));
-      current = [block];
-    } else {
-      current.push(block);
+  const outside: OutlineBlock[] = [];
+  const endOutside = () => {
+    let current: OutlineBlock[] = [];
+    for (const block of outside.splice(0)) {
+      if (block.type === "heading") {
+        if (current.length > 0) sections.push(toSection(current));
+        current = [block];
+      } else {
+        current.push(block);
+      }
     }
-  }
-  if (current.length > 0) sections.push(toSection(current));
+    if (current.length > 0) sections.push(toSection(current));
+  };
+
+  collectBlocks(body, outside, (section) => {
+    endOutside();
+    const blocks: OutlineBlock[] = [];
+    collectBlocks(section, blocks);
+    sections.push(toSection(blocks));
+  });
+  endOutside();
   return sections;
 }
 
 export function extractOutline(html: string): DocumentOutline {
   const { document } = parseHTML(html);
-  const documentElement = document.documentElement as unknown as ElementLike;
-  const body = (document.body ?? documentElement) as unknown as ElementLike;
+  // `textContent` skips a line break, which would join the words around it.
+  for (const br of document.querySelectorAll("br")) br.replaceWith("\u2028");
+  // Not `document.body`: where the tag is missing, that getter adds an empty one.
+  const body = (document.querySelector("body") ?? document) as unknown as NodeLike;
 
   const title =
     normalize((document.querySelector("title") as unknown as ElementLike | null)?.textContent) ||
@@ -195,21 +268,13 @@ export function extractOutline(html: string): DocumentOutline {
       (document.querySelector("h1") as unknown as ElementLike | null)?.textContent,
     ) ||
     null;
-  const language = normalize(documentElement.getAttribute("lang")) || null;
+  const language = normalize(document.querySelector("html")?.getAttribute("lang")) || null;
 
-  const sections = sectionElements(documentElement);
-  const outlineSections: OutlineSection[] =
-    sections.length > 0
-      ? sections.map((section) => {
-          const blocks: OutlineBlock[] = [];
-          collectBlocks(section, blocks);
-          return toSection(blocks);
-        })
-      : headingSplitSections(body);
+  const sections = readSections(body);
 
   const seen = new Set<string>();
   const images: string[] = [];
-  for (const section of outlineSections) {
+  for (const section of sections) {
     for (const block of section.blocks) {
       if (block.type === "image" && !seen.has(block.src)) {
         seen.add(block.src);
@@ -218,5 +283,5 @@ export function extractOutline(html: string): DocumentOutline {
     }
   }
 
-  return { title, language, sections: outlineSections, images };
+  return { title, language, sections, images };
 }

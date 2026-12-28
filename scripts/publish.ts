@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import matter from "gray-matter";
-import { initDb, getDb } from "../src/shared/db.js";
+import { initDb, getRawClient } from "../src/shared/db.js";
 import { upsertPage, getPageById } from "../src/content/db.js";
+import { postFormat } from "../src/content/formats.js";
 import type { Page, PageMeta, PageKind, PageNav } from "../src/content/types.js";
 import { DEFAULT_TENANT_ID } from "../src/shared/types.js";
 import { notifySubscribersOnce } from "../src/subscription/once.js";
@@ -81,8 +82,7 @@ function parseSeoFrontmatter(raw: Record<string, unknown>): PageMeta | undefined
 
 // --- Main ---
 
-await initDb();
-const db = getDb();
+const db = await initDb();
 
 for (const file of files) {
   const raw = await readFile(file, "utf-8");
@@ -102,7 +102,33 @@ for (const file of files) {
   // Default `id` to `slug` if not set (backward compatible)
   const id: string = data.id || data.slug;
 
+  const existing = await getPageById(db, id, TENANT_ID);
+
+  // A file knows nothing of an episode's audio, so what depends on it is left
+  // to the admin: pages are text-only (ADR 0004), and publishing without the
+  // audio would tell every subscriber about an episode that isn't there.
+  if (existing && existing.format !== "text") {
+    const { noun } = postFormat(existing.format);
+    if (kind !== "post") {
+      console.error(`${file}: switch the ${noun} to text in the admin before making it a page`);
+      process.exit(1);
+    }
+    if (data.published && !existing.published) {
+      console.error(`${file}: publish the ${noun} in the admin, which checks that it has its file`);
+      process.exit(1);
+    }
+  }
+
   const page: Page = {
+    // What a new post starts with.
+    commentsEnabled: true,
+    inFeed: true,
+    accessTier: "public",
+    priceAmount: null,
+    // The file has the last word on everything it can say. The rest is set in
+    // the admin (who can read a post, its price, its comments, its audio) and
+    // has to survive: without its access tier a paid post would become public.
+    ...existing,
     id,
     slug: data.slug,
     title: data.title,
@@ -123,7 +149,6 @@ for (const file of files) {
   // Detect the draft -> published transition, mirroring the admin editor. The
   // CLI has no dialog, so publishing a post from it still emails — but through
   // the same once-only claim, so re-running it never re-sends.
-  const existing = await getPageById(db, id, TENANT_ID);
   const wasPreviouslyPublished = existing?.published ?? false;
 
   await upsertPage(db, page, TENANT_ID);
@@ -143,5 +168,5 @@ for (const file of files) {
 }
 
 // Close the DB connection
-db.close();
+getRawClient().close();
 console.log("done");

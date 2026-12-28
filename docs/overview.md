@@ -241,7 +241,7 @@ them a site offers, and what a video goes through before it plays, is
 Content can be created two ways:
 
 1. **Admin UI** — browser editors at `/admin/editor` (CodeMirror 6 bundles in `public/`), saving via Hono `POST /admin/editor/save`.
-2. **CLI publish** — `npm run post -- content/foo.md` parses Markdown frontmatter with `gray-matter` and upserts into the database.
+2. **CLI publish** — `npm run post -- content/foo.md` parses Markdown frontmatter with `gray-matter` and upserts into the database. Publishing a file again leaves what only the admin can set, such as a post's access tier, as it is. A post made of an upload can be updated this way, but it is published, and switched to text, in the admin.
 
 The content list shows each post's format, with the length of its audio or video, or what publishing it still waits for. Its row actions open the editor or, once published, the public page and offer **Delete**; deletion asks for confirmation, permanently removes the item and its old-address redirects, and leaves uploaded media in the library.
 

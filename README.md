@@ -229,6 +229,18 @@ Publish to the database:
 npm run post -- content/hello-world.md
 ```
 
+Run it again after editing the file to update the post. A file finds its post by
+`id`, or by `slug` when it has no `id`. To change the slug, do it in the admin,
+which keeps old links working, and then in the file, with the old slug as its
+`id`. Without that `id` you get a second post.
+
+The file decides everything it can express: tags, navigation or an `seo` block
+you take out of it are removed from the post too. What only the admin can set
+stays: who can read the post, its price, whether it takes comments, whether it's
+in the feed, and the upload it's made of, such as an episode's audio. A post
+like that is published in the admin, and has to be switched to text there before
+a Markdown file can make it a page.
+
 ### Page kinds
 
 - **`post`** — plot post, shown in the post listing (default)

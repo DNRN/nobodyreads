@@ -39,15 +39,18 @@ export const page = sqliteTable(
     /** One-off purchase price in minor units. NULL = not sold separately. */
     priceAmount: integer("price_amount"),
     /**
-     * NULL = a plain post; "audio" = an episode. No CHECK, like `accessTier`.
-     * `toPage()` builds an episode only when this is "audio" *and*
-     * `audioMediaId` is set, so a half-written row reads as a plain post.
+     * NULL = a plain post; "audio" = an episode; "video" = a video. No CHECK,
+     * like `accessTier`. `toPage()` builds an episode only when this is "audio"
+     * *and* `audioMediaId` is set, and a video likewise, so a half-written row
+     * reads as a plain post.
      */
     contentType: text("content_type"),
     /** The episode's audio, a `media.media_id` in the same tenant. */
     audioMediaId: text("audio_media_id"),
     episodeNumber: integer("episode_number"),
     seasonNumber: integer("season_number"),
+    /** The post's video, a `media.media_id` with role "source" in the same tenant. */
+    videoMediaId: text("video_media_id"),
     /**
      * When subscribers were emailed about this post; NULL = never. Set only
      * by `claimNotification`, never by `upsertPage`, so no save path can

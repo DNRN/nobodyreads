@@ -12,11 +12,13 @@ import { getPageById, insertMedia, upsertPage } from "../../../content/db.js";
 import { addSubscriber, verifySubscriber } from "../../../subscription/db.js";
 import type { EmailMessage, EmailProvider } from "../../../subscription/email.js";
 import type { Page, PageKind } from "../../../content/types.js";
+import { seedVideo } from "../../../test/video.js";
 
 /**
- * `/editor/save` for episodes. The save route is the one gate between an
- * author's form and the podcast feed, so what it must refuse — audio it cannot
- * vouch for — matters as much as what it stores.
+ * `/editor/save` for episodes and videos. The save route is the one gate
+ * between an author's form and what readers and feeds get, so what it must
+ * refuse — a file it cannot vouch for, or one that doesn't play yet — matters as
+ * much as what it stores.
  */
 
 const TENANT = "_default";
@@ -68,6 +70,7 @@ function mount(
     editorBase: "/admin/editor",
     email,
     offeredFormats,
+    videoPipeline: { accept: () => ({ ok: true }), start: () => {} },
   } satisfies AdminModuleContext;
   const app = new Hono();
   app.route("/", createContentRoutes(ctx));
@@ -202,6 +205,99 @@ describe("saving an episode", () => {
   });
 });
 
+describe("saving a video", () => {
+  const stored = async (id: string) => (await getPageById(t.db, id, TENANT))!;
+
+  it.each([
+    ["a file that does not exist", "v-missing"],
+    ["an image", "m-image"],
+    ["audio", "m-audio"],
+    ["a video from before uploads were checked", "v-legacy"],
+    ["another plot's video", "v-theirs"],
+  ])("refuses %s, even in a draft", async (_label, mediaId) => {
+    await insertMedia(
+      t.db,
+      { id: "v-legacy", storageKey: "v-legacy.mp4", originalName: "old.mp4", mimeType: "video/mp4", size: 9 },
+      TENANT,
+    );
+    await seedVideo(t.db, OTHER_TENANT, "v-theirs");
+
+    const res = await save(mount(), { content_type: "video", video_media_id: mediaId });
+
+    expect(res.status).toBe(400);
+    expect(Failed.parse(await res.json()).error).toMatch(/can't be a post's video/);
+  });
+
+  it("publishes a video only once it plays, whichever form asks", async () => {
+    await seedVideo(t.db, TENANT, "v-busy", "processing");
+    await seedVideo(t.db, TENANT, "v-broken", "failed");
+    await seedVideo(t.db, TENANT, "v-ready");
+    const app = mount();
+    const id = await savedId(await save(app, { content_type: "video", video_media_id: "" }));
+    expect(await stored(id)).toMatchObject({ format: "video", video: null });
+
+    for (const [mediaId, reason] of [
+      ["", /Add a video before publishing/],
+      ["v-busy", /Wait for your video to finish processing/],
+      ["v-broken", /We couldn't process this video/],
+    ] as const) {
+      const video = { id, content_type: "video", video_media_id: mediaId };
+      // A draft takes it. Publishing doesn't, nor from a form without the control.
+      await savedId(await save(app, video));
+      for (const form of [video, { id }]) {
+        const refused = await save(app, { ...form, published: "on" });
+        expect(refused.status).toBe(400);
+        expect(Failed.parse(await refused.json()).error).toMatch(reason);
+      }
+    }
+
+    await savedId(await save(app, { id, content_type: "video", video_media_id: "v-ready", published: "on" }));
+    expect(await stored(id)).toMatchObject({ published: true, video: { mediaId: "v-ready" } });
+  });
+
+  it("never takes the player away from readers of a live post", async () => {
+    await seedVideo(t.db, TENANT, "v-old");
+    await seedVideo(t.db, TENANT, "v-new", "processing");
+    const app = mount();
+    const live = { content_type: "video", published: "on" };
+    const id = await savedId(await save(app, { ...live, video_media_id: "v-old" }));
+
+    expect((await save(app, { id, ...live, video_media_id: "v-new" })).status).toBe(400);
+    await savedId(await save(app, { id, title: "Renamed", published: "on" }));
+
+    expect(await stored(id)).toMatchObject({ title: "Renamed", video: { mediaId: "v-old" } });
+  });
+
+  it.each([
+    ["the editor", { content_type: "video", video_media_id: "v1" }],
+    ["a form without the control", {}],
+  ])("lets %s save a post whose video was deleted, but not publish it", async (_label, form) => {
+    await seedVideo(t.db, TENANT, "v1");
+    const app = mount();
+    const id = await savedId(await save(app, { content_type: "video", video_media_id: "v1", published: "on" }));
+    await t.client.execute("DELETE FROM media WHERE media_id = 'v1'");
+
+    await savedId(await save(app, { id, ...form, title: "Taken down" }));
+    expect(await stored(id)).toMatchObject({ title: "Taken down", published: false, format: "video", video: null });
+
+    expect((await save(app, { id, ...form, published: "on" })).status).toBe(400);
+  });
+
+  it("stays a post until it is switched to text", async () => {
+    await seedVideo(t.db, TENANT, "v1");
+    const app = mount();
+    const id = await savedId(await save(app, { content_type: "video", video_media_id: "v1" }));
+
+    const refused = await save(app, { id, kind: "page" });
+    expect(refused.status).toBe(400);
+    expect(Failed.parse(await refused.json()).error).toBe("Switch the video to text before making it a page.");
+
+    await savedId(await save(app, { id, content_type: "post", video_media_id: "v1" }));
+    await savedId(await save(app, { id, kind: "page" }));
+    expect(await stored(id)).toMatchObject({ kind: "page", format: "text", video: null });
+  });
+});
+
 describe("a format the site doesn't offer", () => {
   const textOnly = () => mount(undefined, () => ["text"]);
   const episode = { content_type: "audio", audio_media_id: "m-audio" };
@@ -230,6 +326,18 @@ describe("a format the site doesn't offer", () => {
 
     await savedId(await save(app, { id, content_type: "post", published: "on" }));
     expect((await save(app, { id, ...episode, published: "on" })).status).toBe(400);
+  });
+
+  it("holds for video too: no new one, but the ones there are still save", async () => {
+    await seedVideo(t.db, TENANT, "v1");
+    const video = { content_type: "video", video_media_id: "v1", published: "on" };
+    const id = await savedId(await save(mount(), video));
+    const app = mount(undefined, () => ["text", "audio"]);
+
+    const refused = await save(app, { ...video, slug: "new" });
+    expect(Failed.parse(await refused.json()).error).toBe("Video posts aren't available on this site.");
+    await savedId(await save(app, { id, ...video, title: "Renamed" }));
+    expect(await getPageById(t.db, id, TENANT)).toMatchObject({ title: "Renamed", video: { mediaId: "v1" } });
   });
 });
 
@@ -339,6 +447,22 @@ describe("emailing subscribers about a post", () => {
 
     const reported = z.object({ notifiedAt: z.string() }).parse(await res.json()).notifiedAt;
     expect(await notifiedAt(id)).toBe(reported);
+  });
+
+  it("says how long a video is, and shows its poster only when everyone may watch", async () => {
+    await seedVideo(t.db, TENANT, "v1");
+    const { app, sent } = await withSubscriber();
+    const video = { content_type: "video", video_media_id: "v1", published: "on", notify: "on" };
+
+    await savedId(await save(app, { ...video, slug: "open" }));
+    await savedId(await save(app, { ...video, slug: "gated", access_tier: "members" }));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+
+    const mailAbout = (slug: string) => sent.find((mail) => mail.html.includes(`/posts/${slug}`))!.html;
+    expect(mailAbout("open")).toMatch(/poster\.jpg[^]*Watch · 12 s/);
+    expect(mailAbout("gated")).toContain("Watch · 12 s");
+    // The poster lies beside the video, so its address would give the video's away.
+    expect(mailAbout("gated")).not.toContain("poster.jpg");
   });
 
   it("publishes quietly when the box is left unticked", async () => {

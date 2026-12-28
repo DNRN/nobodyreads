@@ -66,3 +66,12 @@ describe("feed item descriptions", () => {
     expect(item).toContain("Read the full post");
   });
 });
+
+it("lists a video like any other post, without its file", async () => {
+  await seed("clip", { video: { mediaId: "m-video" }, excerpt: "Me, talking." });
+
+  const item = await itemFor("clip");
+
+  expect(item).toContain("Me, talking.");
+  expect(item).not.toMatch(/enclosure|m-video/);
+});

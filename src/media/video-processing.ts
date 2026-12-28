@@ -1,7 +1,8 @@
-import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { randomUUID } from "node:crypto";
 import type { Database } from "../db/index.js";
-import type { MediaStatus } from "../content/types.js";
+import type { MediaStatus, PlayableVideo } from "../content/types.js";
 import { media } from "./schema.js";
 import type { MediaStorage } from "./storage.js";
 import type { VideoProbe } from "./upload/video.js";
@@ -249,6 +250,60 @@ export async function failVideoProcessing(
     );
 }
 
+/**
+ * A library file and, for a video, what its current run made. One query, by
+ * primary key throughout: every view of a video post runs it.
+ */
+async function findWithDerived(db: Database, tenantId: string, mediaId: string) {
+  const playback = alias(media, "playback");
+  const poster = alias(media, "poster");
+  // The id `derivedMediaId` gives the file. No run, no match.
+  const madeBy = (file: typeof playback | typeof poster, role: "playback" | "poster") =>
+    and(
+      eq(file.mediaId, sql`${media.processingRun} || ${derivedMediaId("", role)}`),
+      eq(file.tenantId, media.tenantId),
+    );
+  const [found] = await db
+    .select({
+      file: media,
+      playback: { storageKey: playback.storageKey, mimeType: playback.mimeType },
+      poster: { storageKey: poster.storageKey },
+    })
+    .from(media)
+    .leftJoin(playback, madeBy(playback, "playback"))
+    .leftJoin(poster, madeBy(poster, "poster"))
+    .where(
+      and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId), isNull(media.sourceMediaId)),
+    )
+    .limit(1);
+  return found;
+}
+
+/**
+ * An uploaded video as a player needs it: what the pipeline made of it, or the
+ * upload itself when that is what readers play. Null until it is ready, and
+ * when this tenant has no such video.
+ */
+export async function getPlayableVideo(
+  db: Database,
+  tenantId: string,
+  mediaId: string,
+  urlFn: (key: string) => string,
+): Promise<PlayableVideo | null> {
+  const found = await findWithDerived(db, tenantId, mediaId);
+  if (found?.file.role !== "source" || mediaStatus(found.file).status !== "ready") return null;
+  const { file, playback, poster } = found;
+  const plays = playback ?? file;
+  return {
+    url: urlFn(plays.storageKey),
+    mimeType: plays.mimeType,
+    width: file.width,
+    height: file.height,
+    durationSeconds: file.durationSeconds,
+    posterUrl: poster && urlFn(poster.storageKey),
+  };
+}
+
 /** What the editor shows while a video is on its way. */
 export interface MediaProgress {
   id: string;
@@ -267,38 +322,19 @@ export async function getMediaProgress(
   mediaId: string,
   urlFn: (key: string) => string,
 ): Promise<MediaProgress | null> {
-  const [row] = await db
-    .select()
-    .from(media)
-    .where(
-      and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId), isNull(media.sourceMediaId)),
-    )
-    .limit(1);
-  if (!row) return null;
-
-  const { status, failureReason } = mediaStatus(row);
-  let posterUrl: string | null = null;
-  if (status === "ready" && row.processingRun) {
-    const [poster] = await db
-      .select({ storageKey: media.storageKey })
-      .from(media)
-      .where(
-        and(
-          eq(media.mediaId, derivedMediaId(row.processingRun, "poster")),
-          eq(media.tenantId, tenantId),
-        ),
-      )
-      .limit(1);
-    if (poster) posterUrl = urlFn(poster.storageKey);
-  }
-  const { durationSeconds, width, height } = row;
+  const found = await findWithDerived(db, tenantId, mediaId);
+  if (!found) return null;
+  const { durationSeconds, width, height } = found.file;
+  const { status, failureReason } = mediaStatus(found.file);
+  const posterUrl = status === "ready" && found.poster ? urlFn(found.poster.storageKey) : null;
   return { id: mediaId, status, failureReason, durationSeconds, width, height, posterUrl };
 }
 
 /**
  * Delete a library file for good: the stored object, its row and, for a video,
- * everything made from it. Does nothing when this tenant has no such file, and
- * takes every key from the tenant's own rows, never from the request.
+ * everything made from it. Returns false, having done nothing, when this tenant
+ * has no such file. Takes every key from the tenant's own rows, never from the
+ * request.
  *
  * The object goes first, so a storage failure leaves a row to try again with.
  * A video's derived files go last: a run reporting back meanwhile either finds
@@ -311,14 +347,14 @@ export async function deleteMedia(
   keyPrefix: string,
   tenantId: string,
   mediaId: string,
-): Promise<void> {
+): Promise<boolean> {
   const isFile = and(
     eq(media.mediaId, mediaId),
     eq(media.tenantId, tenantId),
     isNull(media.sourceMediaId),
   );
   const [file] = await db.select().from(media).where(isFile).limit(1);
-  if (!file) return;
+  if (!file) return false;
 
   await storage.delete(file.storageKey);
   const [derived] = await db.batch([
@@ -336,4 +372,5 @@ export async function deleteMedia(
     keys.add(playback).add(poster);
   }
   await Promise.all([...keys].map((key) => storage.delete(key)));
+  return true;
 }

@@ -6,6 +6,7 @@ import type { Subscriber } from "./types.js";
 import type { PostFormat } from "../content/types.js";
 import { postFormat } from "../content/formats.js";
 import { formatDuration } from "../shared/duration.js";
+import { absoluteUrl } from "../shared/site-url.js";
 
 // --- Email provider abstraction ---
 
@@ -297,15 +298,18 @@ export async function sendVerificationEmail(
  * `Page`: free subscribers receive this email, so a widening to `Page` would
  * mail the body of a paid post to everyone the day it is published. As typed,
  * that is not expressible. `email.test.ts` pins the shape so the widening fails
- * a test rather than a customer. Format and duration only change the wording.
+ * a test rather than a customer. Format and duration only change the wording,
+ * and a gated post has no `posterUrl`.
  */
 export interface NewPostNotice {
   title: string;
   slug: string;
   excerpt: string;
   format?: PostFormat;
-  /** The episode's length, when it has one: "Listen · 45 min". */
+  /** How long the episode or video is, when known: "Listen · 45 min". */
   durationSeconds?: number | null;
+  /** A public video's poster, shown as a link to the post. */
+  posterUrl?: string | null;
 }
 
 /** Send a new-post notification to a list of subscribers. */
@@ -319,6 +323,14 @@ export async function sendNewPostNotification(
   const postUrl = `${siteUrl}/posts/${post.slug}`;
   const spec = postFormat(post.format);
   const cta = post.durationSeconds ? `${spec.verb} · ${formatDuration(post.durationSeconds)}` : spec.verb;
+  // Without a width attribute Outlook shows a picture at its full size; the
+  // height limit keeps an upright one from filling the screen elsewhere.
+  const poster = post.posterUrl
+    ? `
+  <a href="${escapeHtml(postUrl)}">
+    <img src="${escapeHtml(absoluteUrl(post.posterUrl, siteUrl))}" alt="${escapeHtml(`${spec.verb}: ${post.title}`)}" width="520" style="display: block; width: auto; height: auto; max-width: 100%; max-height: 400px; border-radius: 4px;">
+  </a>`
+    : "";
 
   for (const subscriber of subscribers) {
     const unsubscribeUrl = `${siteUrl}/api/unsubscribe?id=${encodeURIComponent(subscriber.id)}`;
@@ -328,7 +340,7 @@ export async function sendNewPostNotification(
 <html>
 <head><meta charset="utf-8"></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #333;">
-  <h2>${escapeHtml(post.title)}</h2>
+  <h2>${escapeHtml(post.title)}</h2>${poster}
   ${post.excerpt ? `<p>${escapeHtml(post.excerpt)}</p>` : ""}
   <p style="margin: 24px 0;">
     <a href="${escapeHtml(postUrl)}" style="background: #333; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 4px; display: inline-block;">

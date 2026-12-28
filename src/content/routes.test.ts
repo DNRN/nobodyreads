@@ -64,15 +64,16 @@ describe("GET /posts/:slug", () => {
     expect(body.content).not.toContain(SECRET);
   });
 
-  it("drops a gated episode's audio reference", async () => {
-    // Storage keys are built from the media id, so the id alone is enough to
-    // fetch the file this endpoint is withholding.
-    const episode = { audioMediaId: "m-members-only", number: 2, season: null };
-    await upsertPage(t.db, makePage({ accessTier: "members", episode }), TENANT);
+  it.each([
+    ["episode's audio", { episode: { audioMediaId: "m-members-only", number: 2, season: null } }],
+    ["video", { video: { mediaId: "m-members-only" } }],
+  ])("drops the reference to a gated %s", async (_label, file: Partial<Page>) => {
+    // It would lead to the file this endpoint is withholding.
+    await upsertPage(t.db, makePage({ accessTier: "members", ...file }), TENANT);
 
     const body = await getPost("a-post");
 
-    expect(body.episode).toBeNull();
+    expect(body).toMatchObject({ gated: true, episode: null, video: null });
     expect(JSON.stringify(body)).not.toContain("m-members-only");
   });
 

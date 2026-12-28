@@ -9,7 +9,9 @@ vi.mock("../shared/db.js", () => ({
 
 import { resolvePageView } from "./page.js";
 import { previewSurface, type SiteContext, type Viewer } from "./context.js";
-import { upsertPage, upsertContentView, insertMedia, deleteMediaRecord, recordRedirect, getPageById } from "../content/db.js";
+import { upsertPage, upsertContentView, insertMedia, recordRedirect, getPageById } from "../content/db.js";
+import { buildMetaTags } from "../shared/seo.js";
+import { seedVideo } from "../test/video.js";
 import { DEFAULT_TEMPLATE } from "../template/defaults.js";
 
 const TENANT = "_default";
@@ -411,11 +413,84 @@ describe("episodes", () => {
 
   it("renders a plain post when the episode's file has been deleted", async () => {
     await seedEpisode("e4", "orphan-ep", "public");
-    await deleteMediaRecord(t.db, "m-ep", TENANT);
+    await testClient.execute("DELETE FROM media");
 
     const view = await resolvePageView(t.db, context(), reader, { kind: "post", slug: "orphan-ep" }, null);
 
     expect(view.page).not.toBeNull();
     expect(view.episode).toBeNull();
+  });
+});
+
+describe("videos", () => {
+  const watch = async (viewer: Viewer, overrides: Partial<Page> = {}) => {
+    const clip: Page = {
+      id: "clip",
+      slug: "clip",
+      title: "A video",
+      content: "Filmed in the shed.",
+      excerpt: "About.",
+      tags: [],
+      date: "2026-08-04",
+      published: true,
+      kind: "post",
+      commentsEnabled: true,
+      inFeed: true,
+      accessTier: "public",
+      priceAmount: null,
+      video: { mediaId: "m-clip" },
+      ...overrides,
+    };
+    await upsertPage(t.db, clip, TENANT);
+    return resolvePageView(t.db, context(), viewer, { kind: "post", slug: "clip" }, null);
+  };
+
+  it("plays what processing made of a public video, for the page and for link previews", async () => {
+    const { playback, poster } = await seedVideo(t.db, TENANT, "m-clip");
+
+    const view = await watch(reader);
+
+    expect(view.video).toEqual({
+      url: expect.stringContaining(playback),
+      mimeType: "video/mp4",
+      width: 1080,
+      height: 1920,
+      durationSeconds: 12,
+      posterUrl: expect.stringContaining(poster),
+    });
+    expect(view.layout.video).toEqual(view.video);
+  });
+
+  it("uses the author's share image as the poster", async () => {
+    await seedVideo(t.db, TENANT, "m-clip");
+
+    const view = await watch(reader, { seo: { ogImage: "https://cdn.example.com/art.png" } });
+
+    expect(view.video?.posterUrl).toBe("https://cdn.example.com/art.png");
+  });
+
+  it("gives a reader outside a gated post no trace of its video, not even the poster", async () => {
+    const { playback } = await seedVideo(t.db, TENANT, "m-clip");
+
+    const view = await watch(reader, { accessTier: "paid" });
+
+    expect(view).toMatchObject({ gated: true, video: null, page: { video: null } });
+    // The poster lies beside the video, so its address would give the video's away.
+    const folder = playback.slice(0, playback.lastIndexOf("/"));
+    expect(buildMetaTags(view.layout) + JSON.stringify(view)).not.toContain(folder);
+    expect((await watch(owner, { accessTier: "paid" })).video?.url).toContain(folder);
+  });
+
+  it.each(["processing", "failed"] as const)("reads as text while its video is %s", async (status) => {
+    await seedVideo(t.db, TENANT, "m-clip", status);
+
+    const view = await watch(reader);
+
+    expect(view.bodyHtml).toContain("Filmed in the shed.");
+    expect(view.video).toBeNull();
+  });
+
+  it("reads as text once its video has been deleted", async () => {
+    expect((await watch(reader)).video).toBeNull();
   });
 });

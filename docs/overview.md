@@ -70,6 +70,8 @@ Published entry points (`package.json` `exports`):
 | `nobodyreads/astro/context` | `NobodyreadsAdminContext` helpers for injected admin pages |
 | `nobodyreads/community` | Memberships, post likes, local member accounts, `ResolveMember` |
 | `nobodyreads/federation` | Federated sign-in client (delegate auth to a community hub) |
+| `nobodyreads/post-formats` | `POST_FORMATS` and what goes with it, for browser code |
+| `nobodyreads/upload-client` | The browser's end of a [large upload](#large-uploads) |
 
 The CLI binary `nobodyreads` points at `dist/standalone.js`.
 
@@ -159,8 +161,8 @@ Navigation is optional per page via `nav_label` and `nav_order` columns (set fro
 #### Moving content
 
 A post and a page can trade places at any time (the editor's **Type** switch, or
-the publish dialog for a draft); the home page cannot, and an episode must be
-switched to text first (pages are text-only). When a **published** item's public
+the publish dialog for a draft); the home page cannot, and an episode or a video
+must be switched to text first (pages are text-only). When a **published** item's public
 path changes — kind switch or slug rename — `/editor/save` records the old path in
 `page_redirect(tenant_id, from_path, page_id)` (paths without any URL prefix, e.g.
 `/posts/hello`). `resolvePageView` consults it only on a miss and returns
@@ -196,6 +198,40 @@ rather than reading `process.env` and passing the result to `SiteLayout` as
 made the Brand field editable but inert. A multi-tenant host names each site itself
 (`.me` passes the plot owner's display name) and supplies its own fallback.
 
+### Post formats
+
+A post is made of text, audio or video. `page.content_type` says which (`NULL` is
+text), and `audio_media_id` or `video_media_id` names its file. One registry,
+`POST_FORMATS` in `src/content/formats.ts`, holds what the admin and the
+subscriber email say about each: its names and icon, its entry in the create menu,
+the file it needs and the feed that takes it
+([ADR 0004](adr/0004-post-formats-are-a-registry-on-content-type.md)). Which of
+them a site offers, and what a video goes through before it plays, is
+[ADR 0008](adr/0008-video-is-processed-by-a-host-supplied-pipeline.md) (see
+[Video processing](#video-processing)).
+
+| | Text | Audio | Video |
+|---|---|---|---|
+| A post is called | post | episode | video |
+| Its file | none | audio of known length | an uploaded video, once it plays |
+| On the page | the text | a player above the text | a player above the text |
+| `/feed.xml` | listed | listed, without the file | listed, without the file |
+| `/podcast.xml` | no | public episodes | no |
+| Link previews | the share image | `og:audio` too | `og:video` too; the poster is the share image |
+
+- **A draft keeps its format before its file exists.** Publishing is what needs
+  the file: `/editor/save` refuses it until then. It also refuses a live post a
+  video that doesn't play yet, so the editor holds a replacement back until it is
+  ready (`carriedMedia`).
+- **A file that isn't there reads as text.** `resolvePageView` gives no player
+  for a file that was deleted or isn't ready, and the post shows its text. A post
+  whose video was deleted can still be edited or taken down, but going live again
+  needs a new one.
+- **A gated post loses the reference to its file** together with its body, in
+  `redactPage` and in the JSON API, so neither the page nor its metadata can give
+  the file away. A video's poster counts as part of it, because it is stored beside
+  the video. So subscribers see it in the email only when the post is public.
+
 ---
 
 ## Content pipeline
@@ -207,7 +243,7 @@ Content can be created two ways:
 1. **Admin UI** — browser editors at `/admin/editor` (CodeMirror 6 bundles in `public/`), saving via Hono `POST /admin/editor/save`.
 2. **CLI publish** — `npm run post -- content/foo.md` parses Markdown frontmatter with `gray-matter` and upserts into the database.
 
-The content list shows whether each post is text or audio. Its row actions open the editor or, once published, the public page and offer **Delete**; deletion asks for confirmation, permanently removes the item and its old-address redirects, and leaves uploaded media in the library.
+The content list shows each post's format, with the length of its audio or video, or what publishing it still waits for. Its row actions open the editor or, once published, the public page and offer **Delete**; deletion asks for confirmation, permanently removes the item and its old-address redirects, and leaves uploaded media in the library.
 
 ### Rendering
 
@@ -384,6 +420,7 @@ Hosting platforms cap request bodies, so audio and video travel in 16 MiB parts
 
 | Request, under `/admin/media` | Does |
 |---|---|
+| `GET /upload-session` | What may be uploaded: `{ maxBytes: { audio, video } }`, without the formats the site doesn't offer |
 | `POST /upload-session` with `{ filename, mimeType, size }` | Checks that the site offers the format and that the file isn't too large. Answers `{ sessionId, chunkBytes, partCount }` |
 | `PUT /upload-session/:id/parts/:n` | Stores one part, numbered from 0. Sending it again replaces it |
 | `GET /upload-session/:id` | The same answer plus `receivedParts`, to resume after a reload |
@@ -397,6 +434,16 @@ file that isn't what it claims to be gets a 422 with a reason for the author, an
 is discarded. A storage failure gets a 502 and keeps the parts, so `complete` can
 be called again. Sessions are swept after 24 hours. The caps are `maxUploadBytes`
 (audio, 500 MB) and `maxVideoUploadBytes` (2 GB).
+
+`src/media/upload/client.ts` (`nobodyreads/upload-client`) is the browser's end,
+used by the editor for audio and video. It keeps a session's id in `localStorage`
+under the file's name, size and modification time. After a dropped connection or a
+closed tab the author chooses the same file again, and only the missing parts are
+sent.
+
+The stored file's name is random and not its media id, which appears in the URL of
+whatever a video is processed into. A phone writes the place of recording into a
+video, so nobody should be able to work out where the original is.
 
 ### Video processing
 
@@ -443,16 +490,15 @@ their video, even when a crashed run left no rows for them.
 `passthroughVideoPipeline({ db, storage })` serves hosts that cannot transcode,
 the standalone server among them: H.264 with AAC in MP4, MOV or M4V, and VP8 or
 VP9 with Opus or Vorbis in WebM, play as uploaded; anything else is refused with
-a way to fix it.
+a way to fix it. **As uploaded means with everything in the file**, including the
+place of recording a phone writes into it. A host that doesn't want readers to
+have that needs a pipeline that makes new files.
 
 **Which formats a site offers** is the host's choice, per request.
 `offeredFormats` goes to the admin routes, which enforce it, and to the admin
 context, which shows it; give both the same answer. Where a format isn't offered
 no post can switch to it and nothing can be uploaded for it, but posts already in
 it stay editable. Video is never offered without a pipeline.
-
-Video has no entry in `POST_FORMATS` yet, so a video can be uploaded and
-processed but no post can use one.
 
 ---
 
@@ -557,6 +603,8 @@ responsibility of the host acting as identity provider, not this package.
 ## SEO
 
 `src/shared/seo.ts` builds meta tags and JSON-LD structured data from page frontmatter (`seo:` block) and site identity settings. `SiteLayout.astro` injects these into the document head. Pages can set `noIndex`, custom OG images, FAQ structured data, and `noAiTraining` (sets `X-Robots-Tag` response header).
+
+The share image is the page's own, else a video's poster, else the first image in the body, else the site's default. An episode or a video this reader may play adds `og:audio` or `og:video`, so a link preview can play it too.
 
 Each JSON-LD block is serialised through `scriptJson`, which escapes `<`, `>` and `&` as `\u00XX`, so a title or FAQ entry containing `</script>` cannot end its element early. Any new inline `<script>` that carries data must go through it too.
 

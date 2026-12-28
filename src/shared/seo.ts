@@ -1,22 +1,19 @@
 import type { Page, PageMeta, FaqItem, LayoutOptions } from "../content/types.js";
 import { escapeHtml } from "./http.js";
 import { firstImageUrl } from "./image-markdown.js";
-import { resolveSiteUrl, resolveSiteName } from "./site-url.js";
+import { absoluteUrl, resolveSiteUrl, resolveSiteName } from "./site-url.js";
 
 /**
- * The social share image for a page: an explicit `seo.ogImage` always wins
- * (so authors can pick whatever they like), otherwise fall back to the first
- * image embedded in the post body, and finally the site-wide default.
- */
-/**
- * Pick the social share image: an explicit `seo.ogImage`, else the first image
- * in the body, else the site default.
+ * Pick the social share image: an explicit `seo.ogImage`, else a video's
+ * poster, else the first image in the body, else the site default.
  *
  * **`options.page` must already be redacted.** This function deliberately knows
  * nothing about paywalls — it reads `page.content` at face value. That is safe
  * because every caller passes the page returned by `getReadableContent`, whose
  * `content` is the teaser for a gated reader. Hand it a raw page and an image
  * from below the paywall becomes the `og:image` of a post nobody has paid for.
+ * The same goes for `options.video`, which a caller sets only where the player
+ * is.
  *
  * Teaching this function about access tiers was the alternative, and it would
  * have made every future consumer of `Page` one more place to remember. See
@@ -25,6 +22,7 @@ import { resolveSiteUrl, resolveSiteName } from "./site-url.js";
 function resolveOgImage(options: LayoutOptions): string | undefined {
   return (
     options.seo?.ogImage ||
+    options.video?.posterUrl ||
     (options.page?.content ? firstImageUrl(options.page.content) : undefined) ||
     options.defaultOgImage
   );
@@ -61,8 +59,8 @@ export function buildMetaTags(options: LayoutOptions): string {
     lines.push(`  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">`);
   }
 
-  // Social image: page-level override, else first in-post image, else site-wide default.
   const ogImage = resolveOgImage(options);
+  const imageUrl = ogImage && absoluteUrl(ogImage, siteUrl);
 
   // Open Graph tags
   lines.push(`  <meta property="og:site_name" content="${escapeHtml(resolveSiteName(options.siteName))}">`);
@@ -78,20 +76,24 @@ export function buildMetaTags(options: LayoutOptions): string {
   if (canonicalUrl) {
     lines.push(`  <meta property="og:url" content="${escapeHtml(canonicalUrl)}">`);
   }
-  if (ogImage) {
-    const imgUrl = ogImage.startsWith("http")
-      ? ogImage
-      : `${siteUrl}${ogImage}`;
-    lines.push(`  <meta property="og:image" content="${escapeHtml(imgUrl)}">`);
+  if (imageUrl) {
+    lines.push(`  <meta property="og:image" content="${escapeHtml(imageUrl)}">`);
   }
-  // An episode's audio, so link previews that can play it (Facebook,
-  // Discord, iMessage among them) do. Present only where the player is.
+  // An episode's audio or a post's video, so link previews that can play it
+  // (Facebook, Discord, iMessage among them) do. Present only where the player is.
   if (options.audio) {
-    const audioUrl = options.audio.url.startsWith("http")
-      ? options.audio.url
-      : `${siteUrl}${options.audio.url}`;
+    const audioUrl = absoluteUrl(options.audio.url, siteUrl);
     lines.push(`  <meta property="og:audio" content="${escapeHtml(audioUrl)}">`);
     lines.push(`  <meta property="og:audio:type" content="${escapeHtml(options.audio.type)}">`);
+  }
+  if (options.video) {
+    const { url, mimeType, width, height } = options.video;
+    lines.push(`  <meta property="og:video" content="${escapeHtml(absoluteUrl(url, siteUrl))}">`);
+    lines.push(`  <meta property="og:video:type" content="${escapeHtml(mimeType)}">`);
+    if (width && height) {
+      lines.push(`  <meta property="og:video:width" content="${width}">`);
+      lines.push(`  <meta property="og:video:height" content="${height}">`);
+    }
   }
 
   // Twitter Card tags
@@ -103,11 +105,8 @@ export function buildMetaTags(options: LayoutOptions): string {
       `  <meta name="twitter:description" content="${escapeHtml(description)}">`
     );
   }
-  if (ogImage) {
-    const imgUrl = ogImage.startsWith("http")
-      ? ogImage
-      : `${siteUrl}${ogImage}`;
-    lines.push(`  <meta name="twitter:image" content="${escapeHtml(imgUrl)}">`);
+  if (imageUrl) {
+    lines.push(`  <meta name="twitter:image" content="${escapeHtml(imageUrl)}">`);
   }
 
   // GEO: Author attribution for generative AI citations
@@ -170,9 +169,7 @@ export function buildStructuredData(options: LayoutOptions): string {
     if (page.updated) article.dateModified = page.updated;
     if (page.tags.length > 0) article.keywords = page.tags.join(", ");
     const ogImage = resolveOgImage(options);
-    if (ogImage) {
-      article.image = ogImage.startsWith("http") ? ogImage : `${siteUrl}${ogImage}`;
-    }
+    if (ogImage) article.image = absoluteUrl(ogImage, siteUrl);
 
     // GEO: Author with expertise for AI citation quality
     if (seo?.authorName) {

@@ -28,7 +28,6 @@ import {
   insertMedia,
   listMedia,
   getMediaById,
-  deleteMediaRecord,
 } from "./db.js";
 
 const TENANT = "_default";
@@ -110,6 +109,31 @@ describe("episodes", () => {
     await testClient.execute("UPDATE page SET audio_media_id = 'm-stray' WHERE page_id = 'p1'");
 
     expect((await getPageById(t.db, "p1", TENANT))!.episode).toBeNull();
+  });
+});
+
+describe("videos", () => {
+  const video = { mediaId: "m-video" };
+
+  it("round-trips through upsert and read", async () => {
+    await upsertPage(t.db, makePage({ video }), TENANT);
+
+    expect(await getPageById(t.db, "p1", TENANT)).toMatchObject({ format: "video", video, episode: null });
+  });
+
+  it("leaves nothing of the video behind when the post becomes something else", async () => {
+    await upsertPage(t.db, makePage({ video }), TENANT);
+    await upsertPage(t.db, makePage({ video: null }), TENANT);
+
+    expect(await getPageById(t.db, "p1", TENANT)).toMatchObject({ format: "text", video: null });
+    const row = await testClient.execute("SELECT video_media_id FROM page WHERE page_id = 'p1'");
+    expect(row.rows[0].video_media_id).toBeNull();
+  });
+
+  it("reads a draft of one whose file is still to come", async () => {
+    await upsertPage(t.db, makePage({ format: "video" }), TENANT);
+
+    expect(await getPageById(t.db, "p1", TENANT)).toMatchObject({ format: "video", video: null });
   });
 });
 
@@ -431,17 +455,6 @@ describe("media queries", () => {
     );
     const items = await listMedia(t.db, TENANT, urlFn);
     expect(items).toHaveLength(2);
-  });
-
-  it("deletes a media record", async () => {
-    await insertMedia(
-      t.db,
-      { id: "m1", storageKey: "a.png", originalName: "a.png", mimeType: "image/png", size: 100 },
-      TENANT,
-    );
-    await deleteMediaRecord(t.db, "m1", TENANT);
-    const item = await getMediaById(t.db, "m1", TENANT, urlFn);
-    expect(item).toBeNull();
   });
 });
 

@@ -13,7 +13,12 @@ import {
   recordRedirect,
   releaseRedirect,
 } from "../../../content/db.js";
-import { formatFromContentType, postFormat } from "../../../content/formats.js";
+import {
+  formatFromContentType,
+  missingMediaMessage,
+  postFormat,
+  unreadyMediaMessage,
+} from "../../../content/formats.js";
 import { renderContent, listUnresolvedViews } from "../../../content/render.js";
 import { pagePath } from "../../../render/context.js";
 import type { Page, PageKind, PostFormat } from "../../../content/types.js";
@@ -108,7 +113,6 @@ export function createContentRoutes(ctx: AdminModuleContext): Hono {
       let existingInFeed: boolean | undefined;
       let existingSeo: Page["seo"] | undefined;
       let existingFormat: PostFormat = "text";
-      let existingEpisode: Page["episode"] = null;
       let existingNotifiedAt: string | null = null;
       let content = data.content;
       if (!isNew) {
@@ -118,21 +122,21 @@ export function createContentRoutes(ctx: AdminModuleContext): Hono {
         existingInFeed = before?.inFeed;
         existingSeo = before?.seo;
         existingFormat = before?.format ?? "text";
-        existingEpisode = before?.episode ?? null;
         existingNotifiedAt = before?.notifiedAt ?? null;
         if (!content && before?.content) content = before.content;
       }
 
       // Posts and pages can trade places (ADR 0003); the home page is neither
-      // and nothing becomes it. Pages are text-only (ADR 0004), so an episode
-      // has to become a text post before it can become a page — dropping its
-      // audio here would lose it without the author asking.
+      // and nothing becomes it. Pages are text-only (ADR 0004), so an episode or
+      // a video has to become a text post before it can become a page — dropping
+      // its file here would lose it without the author asking.
       if (before && before.kind !== data.kind) {
         if (before.kind === "home" || data.kind === "home") {
           return c.json({ error: "The home page can't become a post or a page." }, 400);
         }
-        if (before.format === "audio") {
-          return c.json({ error: "Switch the episode to text before making it a page." }, 400);
+        if (existingFormat !== "text") {
+          const { noun } = postFormat(existingFormat);
+          return c.json({ error: `Switch the ${noun} to text before making it a page.` }, 400);
         }
       }
 
@@ -168,12 +172,14 @@ export function createContentRoutes(ctx: AdminModuleContext): Hono {
       const seo = Object.keys(seoUpdate).length > 0 ? seoUpdate : undefined;
 
       // Only posts have a format. A form without the control keeps what the
-      // post already is. "audio" without a file is an audio draft — the format
-      // is the author's intent and survives while the upload is pending; a
-      // file, when named, must be audio this tenant owns with a known
-      // duration, since the podcast feed cannot list an episode without one.
+      // post already is. "audio" or "video" without a file is a draft of one —
+      // the format is the author's intent and survives while the upload is
+      // pending. A file, when named, must be this tenant's and fit: for an
+      // episode audio with a known duration, since the podcast feed cannot list
+      // one without, and for a video an uploaded video.
       let format: PostFormat = "text";
       let episode: Page["episode"] = null;
+      let video: Page["video"] = null;
       if (data.kind === "post") {
         format =
           data.content_type === undefined
@@ -186,7 +192,10 @@ export function createContentRoutes(ctx: AdminModuleContext): Hono {
         }
         const audioMediaId = data.audio_media_id ?? "";
         if (data.content_type === undefined) {
-          episode = existingEpisode;
+          episode = before?.episode;
+          video = before?.video;
+        } else if (format === "video" && data.video_media_id) {
+          video = { mediaId: data.video_media_id };
         } else if (format === "audio" && audioMediaId) {
           const audio = await getMediaById(db, audioMediaId, tenantId, (key) => key);
           if (!audio?.mimeType.startsWith("audio/") || audio.durationSeconds === null) {
@@ -204,13 +213,27 @@ export function createContentRoutes(ctx: AdminModuleContext): Hono {
         }
       }
       // The publish transition is the gate, not every save: a live post
-      // switched to audio keeps saving while its file uploads, and reads as text
-      // to the public until the file exists (see `toPage`).
-      if (data.published === "on" && !wasPreviouslyPublished && format === "audio" && !episode) {
-        return c.json(
-          { error: "Add the episode's audio before publishing — or switch the post to text." },
-          400
-        );
+      // switched to audio or video keeps saving while its file uploads, and reads
+      // as text to the public until the file exists (see `toPage`).
+      const goesLive = data.published === "on" && !wasPreviouslyPublished;
+      if (goesLive && postFormat(format).needs && !episode && !video) {
+        return c.json({ error: missingMediaMessage(format) }, 400);
+      }
+      if (video) {
+        const file = await getMediaById(db, video.mediaId, tenantId, (key) => key);
+        if (file?.role === "source") {
+          // A video takes a while to process, so a draft may name one that isn't
+          // ready. A live post may not, whether it is going live now or getting a
+          // new video: readers would lose the player.
+          const unready = data.published === "on" && unreadyMediaMessage(file);
+          if (unready) return c.json({ error: unready }, 400);
+        } else if (goesLive || video.mediaId !== before?.video?.mediaId) {
+          return c.json({ error: "That file can't be a post's video — choose or upload another." }, 400);
+        } else {
+          // Deleted from the library since the last save. The post reads as text
+          // already; it must still be possible to edit it, or take it down.
+          video = null;
+        }
       }
 
       const p: Page = {
@@ -252,6 +275,7 @@ export function createContentRoutes(ctx: AdminModuleContext): Hono {
         seo,
         format,
         episode,
+        video,
       };
 
       await upsertPage(db, p, tenantId);

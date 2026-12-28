@@ -36,6 +36,11 @@ function formatDate(iso: string): string {
   });
 }
 
+const video = view.video;
+// Width over height. Most videos are widescreen, so one that doesn't say is
+// taken to be.
+const videoRatio = video?.width && video.height ? video.width / video.height : 16 / 9;
+
 const episode = view.episode;
 const episodeLabel = episode
   ? [
@@ -93,6 +98,21 @@ const showComments = kind === "post" && hasFeature(ctx, "comments");
                   <a href={episode.audioUrl}>Download the episode</a>
                 </audio>
               </div>
+            </figure>
+          )}
+          {video && (
+            <figure class="post-video">
+              <video
+                class="post-video__player"
+                style={`--video-ratio: ${videoRatio}`}
+                poster={video.posterUrl}
+                controls
+                playsinline
+                preload="metadata"
+              >
+                <source src={video.url} type={video.mimeType} />
+                <a href={video.url}>Download the video</a>
+              </video>
             </figure>
           )}
           <div

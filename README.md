@@ -10,6 +10,7 @@ A minimal, self-hosted plot engine. Markdown-first, server-rendered, zero client
 - **Template system** — design tokens, section-based layouts, CSS/HTML generation with live preview
 - **Reusable collections** — define a list of posts once and embed it anywhere with `{{collection:slug}}`
 - **Wiki-style links** — use `[[page-id]]` to link between pages
+- **Audio and video posts** — episodes with a podcast feed of their own, and videos that play on the page
 - **Media uploads** — local filesystem or Google Cloud Storage
 - **Email subscriptions** — built-in subscriber management with pluggable providers (Mailjet included)
 - **SEO built-in** — meta tags, structured data, Open Graph, sitemap-ready

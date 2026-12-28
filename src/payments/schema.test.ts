@@ -29,11 +29,14 @@ describe("payments schema is present in a fresh test database", () => {
     expect(columns.has("price_amount")).toBe(true);
   });
 
-  it("page_public exposes the gating columns but never the body", async () => {
+  it("page_public exposes the gating columns but never the body or its file", async () => {
     const columns = await columnsOf("page_public");
     expect(columns.has("access_tier")).toBe(true);
     expect(columns.has("price_amount")).toBe(true);
-    expect(columns.has("content")).toBe(false);
+    for (const withheld of ["content", "audio_media_id", "video_media_id"]) {
+      expect((await columnsOf("page")).has(withheld)).toBe(true);
+      expect(columns.has(withheld)).toBe(false);
+    }
   });
 
   for (const table of ["paid_tier", "entitlement", "payment_event", "payment_customer"]) {

@@ -7,11 +7,12 @@
   import type { Page, PageKind, PostFormat } from "nobodyreads";
   import { altFromName, altWithDefaultWidth, imageMarkdown } from "nobodyreads/image-markdown";
   import { embedToken } from "nobodyreads/embed-token";
+  import { missingMediaMessage, postFormat } from "nobodyreads/post-formats";
   import { slugify } from "nobodyreads/slugify";
   import MediaPicker from "./MediaPicker.svelte";
   import CollectionPicker from "./CollectionPicker.svelte";
-  import EpisodeAudio from "./EpisodeAudio.svelte";
   import LinkPicker from "./LinkPicker.svelte";
+  import PostMedia from "./PostMedia.svelte";
   import PublishDialog from "./PublishDialog.svelte";
 
   interface Props {
@@ -115,13 +116,18 @@
   );
   let seoOgImage = $state(p.seo?.ogImage ?? "");
   let seoTwitterCard = $state<"summary" | "summary_large_image">(p.seo?.twitterCard ?? "summary");
-  // Format: what the post is made of. An audio draft stays audio on the server
+  // Format: what the post is made of. A draft keeps its format on the server
   // before its file exists; only publishing needs the file (see openPublish).
-  // Switching back to text keeps the chosen file here, so switching again
+  // Switching to another format keeps the chosen file here, so switching back
   // re-attaches it.
-  let format = $state<PostFormat>(p.format ?? (p.episode ? "audio" : "text"));
+  let format = $state<PostFormat>(p.format ?? "text");
+  const spec = $derived(postFormat(format));
   const currentFormatHint = $derived(formats.find((f) => f.id === format)?.hint ?? "");
   let audioMediaId = $state(p.episode?.audioMediaId ?? "");
+  let videoMediaId = $state(p.video?.mediaId ?? "");
+  /** Why the post's video can't be published yet: still processing, or failed. */
+  let videoProblem = $state("");
+  let uploadingMedia = $state(false);
   let episodeNumber = $state(p.episode?.number != null ? String(p.episode.number) : "");
   let seasonNumber = $state(p.episode?.season != null ? String(p.episode.season) : "");
 
@@ -243,8 +249,8 @@
   let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
   let toast = $state<{ message: string; type: "info" | "success" | "error" } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The "add the audio" toast, so it can leave once the problem is gone. */
-  let audioGateToast: typeof toast = null;
+  /** The toast that says why the post can't be published, so it can leave with its cause. */
+  let mediaGateToast: typeof toast = null;
 
   function showToast(message: string, type: "info" | "success" | "error" = "info", duration = 2500) {
     toast = { message, type };
@@ -255,7 +261,7 @@
   // Snapshot used to tell whether anything changed since the last save, so
   // autosave only fires on real edits (not on load-time Markdown normalization).
   function snapshot() {
-    return JSON.stringify({ content, title, kind, slug, excerpt, tags, date, navLabel, navOrder, published, commentsEnabled, inFeed, accessTier, priceAmount, seoOgImage, seoTwitterCard, format, audioMediaId, episodeNumber, seasonNumber });
+    return JSON.stringify({ content, title, kind, slug, excerpt, tags, date, navLabel, navOrder, published, commentsEnabled, inFeed, accessTier, priceAmount, seoOgImage, seoTwitterCard, format, audioMediaId, videoMediaId, episodeNumber, seasonNumber });
   }
   // $state, so the status pill re-derives when a save moves the baseline.
   let baseline = $state(snapshot());
@@ -321,8 +327,9 @@
     body.set("seo_og_image", seoOgImage);
     body.set("seo_twitter_card", seoTwitterCard);
     if (kind === "post") {
-      body.set("content_type", format === "audio" ? "audio" : "post");
+      body.set("content_type", spec.contentType ?? "post");
       body.set("audio_media_id", format === "audio" ? audioMediaId : "");
+      body.set("video_media_id", format === "video" ? videoMediaId : "");
       body.set("episode_number", episodeNumber);
       body.set("season_number", seasonNumber);
     }
@@ -409,23 +416,30 @@
   // Any edit to content or metadata (re)arms the autosave timer. The dirty
   // check inside keeps load-time and no-op changes from saving.
   $effect(() => {
-    void [title, kind, slug, excerpt, tags, date, navLabel, navOrder, content, published, commentsEnabled, inFeed, accessTier, priceAmount, seoOgImage, seoTwitterCard, format, audioMediaId, episodeNumber, seasonNumber];
+    void [title, kind, slug, excerpt, tags, date, navLabel, navOrder, content, published, commentsEnabled, inFeed, accessTier, priceAmount, seoOgImage, seoTwitterCard, format, audioMediaId, videoMediaId, episodeNumber, seasonNumber];
     if (editorReady) scheduleAutosave();
   });
 
-  // The gate's toast outlives its cause otherwise: switching to text or
-  // attaching the file resolves it, so it goes too.
+  /** What about the post's file keeps it from being published, or "". */
+  const mediaGate = $derived.by(() => {
+    if (kind !== "post" || format === "text") return "";
+    if (!(format === "video" ? videoMediaId : audioMediaId)) return missingMediaMessage(format);
+    return format === "video" ? videoProblem : "";
+  });
+
+  // The gate's toast outlives its cause otherwise: switching to text, attaching
+  // the file or the end of processing resolves it, so it goes too.
   $effect(() => {
-    if (format !== "audio" || audioMediaId || kind !== "post") {
-      if (audioGateToast && toast === audioGateToast) toast = null;
-      audioGateToast = null;
+    if (mediaGateToast && mediaGateToast.message !== mediaGate) {
+      if (toast === mediaGateToast) toast = null;
+      mediaGateToast = null;
     }
   });
 
   // The tab names what is being made: the server render only knew the format
   // the editor opened with, and a first save turns "New …" into "Edit: …".
   $effect(() => {
-    const what = kind === "home" ? "home page" : kind === "post" && format === "audio" ? "audio episode" : kind;
+    const what = kind === "home" ? "home page" : kind === "post" && format !== "text" ? spec.createLabel.toLowerCase() : kind;
     document.title = currentId
       ? `Edit: ${(kind === "home" ? siteName : title) || "Untitled"} — Admin`
       : `New ${what} — Admin`;
@@ -439,9 +453,9 @@
     }
     // The server refuses this too; saying so here keeps the dialog from
     // offering a publish that cannot succeed.
-    if (kind === "post" && format === "audio" && !audioMediaId) {
-      showToast("Add the episode's audio before publishing — or switch the post to text.", "error", 5000);
-      audioGateToast = toast;
+    if (mediaGate) {
+      showToast(mediaGate, "error", 5000);
+      mediaGateToast = toast;
       return;
     }
     notifyChoice = kind === "post" && emailEnabled && subscriberCount > 0 && !notifiedAt;
@@ -486,8 +500,8 @@
    */
   async function changeKind(to: "post" | "page") {
     if (to === kind || kind === "home") return;
-    if (to === "page" && format === "audio") {
-      showToast("Switch the episode to text before making it a page.", "error", 4000);
+    if (to === "page" && format !== "text") {
+      showToast(`Switch the ${spec.noun} to text before making it a page.`, "error", 4000);
       return;
     }
     if (published) {
@@ -1034,6 +1048,7 @@
               type="button"
               class="nbr-modeswitch-option"
               aria-pressed={format === f.id}
+              disabled={uploadingMedia}
               onclick={() => (format = f.id)}
             >
               <span>{f.label}</span>
@@ -1165,10 +1180,21 @@
         {/if}
 
         {#if kind === "post" && format === "audio"}
-          <EpisodeAudio
+          <PostMedia
             {adminBase}
-            bind:audioMediaId
-            onError={(message) => showToast(message, "error", 5000)}
+            {format}
+            live={published}
+            bind:mediaId={audioMediaId}
+            bind:uploading={uploadingMedia}
+          />
+        {:else if kind === "post" && format === "video"}
+          <PostMedia
+            {adminBase}
+            {format}
+            live={published}
+            bind:mediaId={videoMediaId}
+            bind:problem={videoProblem}
+            bind:uploading={uploadingMedia}
           />
         {/if}
 
@@ -1345,7 +1371,7 @@
                 type="button"
                 class="nbr-modeswitch-option"
                 aria-pressed={kind === "page"}
-                disabled={kind === "post" && format === "audio"}
+                disabled={kind === "post" && format !== "text"}
                 onclick={() => changeKind("page")}
               ><span>Page</span></button>
             </span>
@@ -1413,7 +1439,9 @@
             <div class="nbr-field">
               <label for="seo_og_image">Share image</label>
               <p class="hint">
-                Defaults to the first image in the post, or the site default if there isn't one.
+                {format === "video" ? "Also the picture the video shows before it plays. " : ""}Defaults
+                to {format === "video" ? "a frame from the video, then " : ""}the first image in the post,
+                or the site default if there isn't one.
               </p>
               <div class="nbr-image-row">
                 <input

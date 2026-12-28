@@ -33,9 +33,6 @@ export type PageKind = "home" | "page" | "post";
 /**
  * What a post is made of — its main content. Stored in `content_type`
  * (NULL = text). See `content/formats.ts` for what each one means in the UI.
- *
- * "video" can be offered, uploaded and processed (ADR 0008) but has no
- * registry entry yet, so no post can be one.
  */
 export type PostFormat = "text" | "audio" | "video";
 
@@ -109,7 +106,7 @@ export interface Page {
    * The post's format. Survives on a draft before its media exists, so an
    * author who starts an audio episode keeps an audio episode while the upload
    * is pending. Always "text" for pages and home. Optional on input — a Page
-   * built without it is a text post unless it carries an `episode`.
+   * built without it is a text post unless it carries an `episode` or a `video`.
    */
   format?: PostFormat;
   /**
@@ -118,6 +115,8 @@ export interface Page {
    * still waiting for its file). Only posts carry one.
    */
   episode?: Episode | null;
+  /** Present when this post is a video, under the same rules as `episode`. */
+  video?: PostVideo | null;
   /**
    * When subscribers were emailed about this post (ISO timestamp); null =
    * never. Read-only here: `upsertPage` ignores it, and only
@@ -136,6 +135,12 @@ export interface Episode {
   /** Optional episode / season numbers, for podcast ordering and display. */
   number: number | null;
   season: number | null;
+}
+
+/** What makes a post a video. */
+export interface PostVideo {
+  /** `media.media_id` of the uploaded video, in the same tenant. */
+  mediaId: string;
 }
 
 /** A public episode as the podcast feed lists it: the post plus its audio file. */
@@ -182,6 +187,18 @@ export interface Media {
   createdAt: string;
   /** Public URL to access the file (computed, not stored). */
   url: string;
+}
+
+/** A video that is ready to play, as a reader's player needs it. */
+export interface PlayableVideo {
+  /** What the pipeline made, or the uploaded file when that plays as it is. */
+  url: string;
+  mimeType: string;
+  /** As displayed. */
+  width: number | null;
+  height: number | null;
+  durationSeconds: number | null;
+  posterUrl: string | null;
 }
 
 /** Lightweight summary for post listings on the home page. */
@@ -277,6 +294,8 @@ export interface LayoutOptions {
    * player is.
    */
   audio?: { url: string; type: string };
+  /** The video this viewer may watch, for `og:video` and `og:image`. Set like `audio`. */
+  video?: PlayableVideo;
 
   // Multi-tenant support
   /** Tenant whose settings/template the layout should load. Defaults to the single-tenant id. */

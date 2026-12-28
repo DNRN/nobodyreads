@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { createTestDb, type TestDb } from "../../../test/db.js";
+import { makeWav, WAV_SAMPLE_RATE as SAMPLE_RATE } from "../../../test/wav.js";
 import { LocalMediaStorage } from "../../../media/storage.js";
 import { uploadSession } from "../../../media/schema.js";
 import { UPLOAD_CHUNK_BYTES } from "../../../media/upload/session.js";
@@ -24,32 +25,10 @@ import type { AdminModuleContext, MediaUploadedEvent } from "./types.js";
  */
 
 const TENANT = "_default";
-const SAMPLE_RATE = 8000;
 
 const Started = z.object({ sessionId: z.string(), chunkBytes: z.number(), partCount: z.number() });
 const Completed = z.object({ id: z.string(), durationSeconds: z.number() });
 const Failed = z.object({ error: z.string() });
-
-/** 8-bit mono PCM WAV whose sample bytes encode their own offset. */
-function makeWav(dataBytes: number): Buffer {
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0);
-  header.writeUInt32LE(36 + dataBytes, 4);
-  header.write("WAVE", 8);
-  header.write("fmt ", 12);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20); // PCM
-  header.writeUInt16LE(1, 22); // mono
-  header.writeUInt32LE(SAMPLE_RATE, 24);
-  header.writeUInt32LE(SAMPLE_RATE, 28); // byte rate
-  header.writeUInt16LE(1, 32); // block align
-  header.writeUInt16LE(8, 34); // bits per sample
-  header.write("data", 36);
-  header.writeUInt32LE(dataBytes, 40);
-  const data = Buffer.alloc(dataBytes);
-  for (let i = 0; i < dataBytes; i++) data[i] = i % 251;
-  return Buffer.concat([header, data]);
-}
 
 let t: TestDb;
 let dir: string;
@@ -146,7 +125,7 @@ describe("chunked upload sessions", () => {
       size: file.length,
       durationSeconds: item.durationSeconds,
     });
-    expect(stored.storageKey).toBe(`tenants/t1/${item.id}.wav`);
+    expect(stored.storageKey).toMatch(/^tenants\/t1\/[\w-]+\.wav$/);
     expect((await readFile(join(dir, stored.storageKey))).equals(file)).toBe(true);
     // No part objects survive a successful assembly.
     expect(existsSync(partsDir(sessionId))).toBe(false);
@@ -256,6 +235,26 @@ describe("chunked upload sessions", () => {
     });
 
     expect(res.status).toBe(413);
+    expect(Failed.parse(await res.json()).error).toMatch(/larger than the \d+ MB limit/);
+  });
+
+  it("says beforehand what it takes and how large, for the formats on offer", async () => {
+    const videoPipeline: VideoPipeline = { accept: () => ({ ok: true }), start: () => {} };
+    const Limits = z.object({ maxBytes: z.record(z.string(), z.number()) });
+    const maxBytes = async (overrides: Partial<AdminModuleContext>) => {
+      const res = await mount(overrides).request("/media/upload-session");
+      return Limits.parse(await res.json()).maxBytes;
+    };
+
+    expect(await maxBytes({ maxUploadBytes: 1_000_000 })).toEqual({ audio: 1_000_000 });
+    expect(await maxBytes({ videoPipeline, maxVideoUploadBytes: 5_000_000, offeredFormats: () => ["video"] })).toEqual({
+      video: 5_000_000,
+    });
+    const oneParter = Object.assign(new LocalMediaStorage(dir), { maxParts: 1 });
+    expect(await maxBytes({ videoPipeline, storage: oneParter })).toEqual({
+      audio: UPLOAD_CHUNK_BYTES,
+      video: UPLOAD_CHUNK_BYTES,
+    });
   });
 
   it("aborts a session and deletes what it uploaded", async () => {
@@ -359,7 +358,10 @@ describe("video uploads", () => {
     });
     const [stored] = await listMedia(t.db, TENANT, (k) => k);
     expect(stored).toMatchObject({ id: video.id, role: "source", originalName: "portrait.mov" });
-    expect(stored.storageKey).toBe(`tenants/t1/${video.id}.mp4`);
+    expect(stored.storageKey).toMatch(/^tenants\/t1\/[\w-]+\.mp4$/);
+    // The address of what a video is processed into has its id in it. The
+    // original, with the place it was recorded, mustn't be found from there.
+    expect(stored.storageKey).not.toContain(video.id);
     expect((await readFile(join(dir, stored.storageKey))).equals(file)).toBe(true);
     expect(existsSync(partsDir(sessionId))).toBe(false);
   });

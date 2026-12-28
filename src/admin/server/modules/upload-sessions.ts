@@ -31,6 +31,7 @@ import {
   beginVideoProcessing,
   getMediaProgress,
 } from "../../../media/video-processing.js";
+import { formatBytes } from "../../../shared/bytes.js";
 import { fireMediaUploaded, resolveOfferedFormats, type AdminModuleContext } from "./types.js";
 
 const createSessionSchema = z.object({
@@ -50,15 +51,11 @@ type CheckedUpload =
     }
   | { ok: false; reason: string };
 
-/** "2 GB", "500 MB": decimal units, as a file manager shows them. */
-function formatBytes(bytes: number): string {
-  return bytes >= 1e9 ? `${Number((bytes / 1e9).toFixed(1))} GB` : `${Math.round(bytes / 1e6)} MB`;
-}
-
 /**
  * Chunked uploads for files too large for one request (see
  * `docs/adr/0001-chunked-uploads-through-the-app.md`):
  *
+ *   GET    /media/upload-session                 what may be uploaded, and how large
  *   POST   /media/upload-session                 { filename, mimeType, size }
  *   PUT    /media/upload-session/:id/parts/:n    raw bytes, exactly the part's size
  *   GET    /media/upload-session/:id             which parts have arrived
@@ -69,7 +66,7 @@ function formatBytes(bytes: number): string {
  * Re-sending a part is safe, so a client retries a failed PUT by sending it
  * again, and resumes after a reload by sending what GET says is missing.
  * Nothing reaches the media library until `complete` has checked the bytes
- * against what was declared.
+ * against what was declared. `media/upload/client.ts` is the browser's end.
  *
  * Takes the media of the formats the site offers: audio, and video, which
  * `complete` hands to the host's pipeline (ADR 0008). A video's `complete`
@@ -82,6 +79,13 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
   const app = new Hono();
 
   if (!storage) return app;
+
+  // The host's cap, or less when its storage can't join that many parts.
+  const ceiling = (storage.maxParts ?? Infinity) * UPLOAD_CHUNK_BYTES;
+  const maxBytes = {
+    audio: Math.min(ctx.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES, ceiling),
+    video: Math.min(ctx.maxVideoUploadBytes ?? DEFAULT_MAX_VIDEO_UPLOAD_BYTES, ceiling),
+  };
 
   /**
    * What the uploaded parts really are, before the file exists at any public
@@ -104,6 +108,17 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
     return verdict.ok ? { ...probe, durationSeconds: probe.video.durationSeconds } : verdict;
   };
 
+  // A format that isn't listed can't be uploaded here.
+  app.get("/media/upload-session", async (c) => {
+    const offered = await resolveOfferedFormats(ctx, c);
+    return c.json({
+      maxBytes: {
+        audio: offered.includes("audio") ? maxBytes.audio : undefined,
+        video: offered.includes("video") ? maxBytes.video : undefined,
+      },
+    });
+  });
+
   app.post("/media/upload-session", async (c) => {
     const parsed = createSessionSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -123,19 +138,12 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
       const hint = accepted.length > 0 ? ` Upload one of these: ${accepted.join(", ")}.` : "";
       return c.json({ error: `Unsupported file type: ${mimeType || filename}.${hint}` }, 415);
     }
-    const maxUploadBytes = audio
-      ? (ctx.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES)
-      : (ctx.maxVideoUploadBytes ?? DEFAULT_MAX_VIDEO_UPLOAD_BYTES);
+    const maxUploadBytes = audio ? maxBytes.audio : maxBytes.video;
     if (size > maxUploadBytes) {
       return c.json(
         { error: `This file is larger than the ${formatBytes(maxUploadBytes)} limit.`, maxUploadBytes },
         413,
       );
-    }
-    const parts = Math.ceil(size / UPLOAD_CHUNK_BYTES);
-    if (storage.maxParts !== undefined && parts > storage.maxParts) {
-      const ceiling = formatBytes(storage.maxParts * UPLOAD_CHUNK_BYTES);
-      return c.json({ error: `Files over ${ceiling} can't be stored here.` }, 413);
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -152,7 +160,7 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
       now,
     });
     return c.json(
-      { sessionId: session.sessionId, chunkBytes: session.chunkBytes, partCount: parts },
+      { sessionId: session.sessionId, chunkBytes: session.chunkBytes, partCount: partCount(session) },
       201,
     );
   });
@@ -230,7 +238,10 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
 
     const { type, durationSeconds, video } = checked;
     const mediaId = randomUUID();
-    const storageKey = `${keyPrefix}${mediaId}${type.ext}`;
+    // A name of its own, not the media id: the URL of what a video is processed
+    // into contains that id, and nobody should be able to tell from it where the
+    // original is. A phone writes the place of recording into one.
+    const storageKey = `${keyPrefix}${randomUUID()}${type.ext}`;
     try {
       await storage.assemble(keys, storageKey, type.mimeType);
     } catch (err) {

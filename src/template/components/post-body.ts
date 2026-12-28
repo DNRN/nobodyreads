@@ -70,6 +70,22 @@ const BASE_CSS = `.post-header {
   width: 100%;
 }
 
+/* A video sits where an episode's player does. Its box takes the picture's
+   shape before anything has loaded, so the page doesn't jump, and an upright
+   one stays short enough to see whole. */
+.post-video {
+  margin: 0 0 2rem;
+}
+
+.post-video__player {
+  display: block;
+  width: min(100%, 80vh * var(--video-ratio));
+  aspect-ratio: var(--video-ratio);
+  margin-inline: auto;
+  background: var(--bg-tint);
+  border-radius: var(--radius);
+}
+
 /* Fades the truncated body into the page above a paywall. The one gradient the
    design allows, and functional rather than decorative — it says "this stops
    mid-sentence" in a way a hard cut cannot. */

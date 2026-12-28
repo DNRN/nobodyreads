@@ -17,7 +17,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev          # Hono standalone server with tsx watch (port 3000)
 npm run dev:astro    # Astro dev server (port 4321); run alongside dev
 npm run build        # astro build && tsc (produces dist/ and dist/astro/); also bundles the admin Svelte islands
-npm run typecheck    # tsc --noEmit
+npm run typecheck    # tsc --noEmit, for src/, src/client/ and scripts/
 npm test             # vitest run (single pass)
 npx vitest           # vitest in watch mode
 npx vitest run src/content/db.test.ts   # run a specific test file
@@ -27,7 +27,7 @@ npm run post -- content/foo.md   # publish a Markdown file to the database
 npm run site:bootstrap           # seed default template and latest-posts view
 ```
 
-Tests run against an in-memory SQLite database — no `.env` or external services needed. CI runs `typecheck` and `build` but **not** the test suite; run tests locally before opening a PR.
+Tests run against SQLite, in memory or in a temporary file — no `.env` or external services needed. CI runs `typecheck`, the test suite and `build`.
 
 ## Architecture
 

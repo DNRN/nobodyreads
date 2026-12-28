@@ -1,26 +1,23 @@
-import { initDb, getDb } from "../src/shared/db.js";
-import { getSiteTemplate, addSiteTemplateRevision } from "../src/shared/site-bundle.js";
+import { initDb, getRawClient } from "../src/shared/db.js";
+import {
+  addSiteTemplateRevision,
+  getSiteTemplate,
+  setCurrentSiteTemplateRevision,
+} from "../src/shared/site-bundle.js";
 import { DEFAULT_TENANT_ID } from "../src/shared/types.js";
 
 const TENANT_ID = process.env.TENANT_ID ?? DEFAULT_TENANT_ID;
 
-await initDb();
-const db = getDb();
-
-if (!db) {
-  console.error("Database not initialized.");
-  process.exit(1);
-}
+const db = await initDb();
 
 const template = await getSiteTemplate(db, TENANT_ID);
-if (!template) {
+if (template) {
+  // A new revision is a draft until it is published.
+  const revisionId = await addSiteTemplateRevision(db, { ...template, customJs: "" }, TENANT_ID);
+  await setCurrentSiteTemplateRevision(db, revisionId, TENANT_ID);
+  console.log(`Cleared custom JS from template for tenant ${TENANT_ID}.`);
+} else {
   console.log(`No template found for tenant ${TENANT_ID}.`);
-  db.close();
-  process.exit(0);
 }
 
-const cleaned = { ...template, customJs: "" };
-await addSiteTemplateRevision(db, cleaned, TENANT_ID);
-
-db.close();
-console.log(`Cleared custom JS from template for tenant ${TENANT_ID}.`);
+getRawClient().close();

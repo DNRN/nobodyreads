@@ -1,6 +1,6 @@
 # Testing
 
-The project uses [Vitest](https://vitest.dev/) for unit and integration tests. Tests live next to the code they exercise (`src/**/*.test.ts`) and run against an in-memory SQLite database — no external services or `.env` setup required.
+The project uses [Vitest](https://vitest.dev/) for unit and integration tests. Tests live next to the code they exercise (`src/**/*.test.ts`) and run against SQLite, in memory or in a temporary file — no external services or `.env` setup required.
 
 ## Quick start
 
@@ -72,7 +72,7 @@ Manual verification is still useful for admin UI changes (`npm run dev`, `npm ru
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `npm run typecheck` and `npm run build` on pushes and PRs to `main`. It does **not** currently run `npm test` — run the test suite locally before opening a PR.
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm run typecheck`, `npm test` and `npm run build` on pushes and PRs to `main`.
 
 ## Adding tests
 

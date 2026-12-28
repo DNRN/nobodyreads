@@ -1,30 +1,21 @@
-import { initDb, getDb } from "../src/shared/db.js";
+import { initDb, getRawClient } from "../src/shared/db.js";
 import { DEFAULT_TEMPLATE } from "../src/template/defaults.js";
-import { getSiteTemplate, addSiteTemplateRevision } from "../src/shared/site-bundle.js";
+import { addSiteTemplateRevision, setCurrentSiteTemplateRevision } from "../src/shared/site-bundle.js";
 import { DEFAULT_TENANT_ID } from "../src/shared/types.js";
 
-await initDb();
-const db = getDb();
+const db = await initDb();
+const client = getRawClient();
 
-if (!db) {
-  console.error("Database not initialized.");
-  process.exit(1);
-}
-
-const tenantsResult = await db.execute({
-  sql: `SELECT DISTINCT tenant_id FROM site_template
-        UNION
-        SELECT DISTINCT tenant_id FROM site_template_revision`,
-});
-
-const tenantIds =
-  tenantsResult.rows.length > 0
-    ? tenantsResult.rows.map((row) => row.tenant_id as string)
-    : [DEFAULT_TENANT_ID];
+const { rows } = await client.execute(
+  "SELECT tenant_id FROM site_template UNION SELECT tenant_id FROM site_template_revision",
+);
+const tenantIds = rows.length > 0 ? rows.map((row) => String(row.tenant_id)) : [DEFAULT_TENANT_ID];
 
 for (const tenantId of tenantIds) {
-  await addSiteTemplateRevision(db, DEFAULT_TEMPLATE, tenantId);
+  // A new revision is a draft until it is published.
+  const revisionId = await addSiteTemplateRevision(db, DEFAULT_TEMPLATE, tenantId);
+  await setCurrentSiteTemplateRevision(db, revisionId, tenantId);
   console.log(`Applied default template to tenant ${tenantId}`);
 }
 
-db.close();
+client.close();

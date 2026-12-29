@@ -2,13 +2,13 @@
  * What an AI is allowed to produce for a collection, and what it is told.
  *
  * A collection is a SQL query plus a template. Both halves already have a
- * validator — `validateCustomQuery` (allowlisted tables, tenant-scoped, single
- * SELECT) and `validateCollectionTemplate` (parses, no code) — and those remain
- * the safety boundary. The schema and prompt here exist to make a *usable*
- * answer likely, not to make an unsafe one impossible.
+ * validator — `validateCustomQuery` (allowlisted tables, single SELECT) and
+ * `validateCollectionTemplate` (parses, no code) — and those remain the safety
+ * boundary. The schema and prompt here exist to make a *usable* answer likely,
+ * not to make an unsafe one impossible.
  */
 import { z } from "zod";
-import { CUSTOM_VIEW_ALLOWED_TABLES } from "./custom-view-sql.js";
+import { READABLE_COLUMNS } from "./custom-view-sql.js";
 import { TEMPLATE_HELPERS } from "./collection-template.js";
 
 export const collectionDraftSchema = z.object({
@@ -26,37 +26,10 @@ export const collectionDraftJsonSchema = z.toJSONSchema(collectionDraftSchema, {
   target: "draft-2020-12",
 });
 
-/**
- * The columns each readable table exposes.
- *
- * Written out rather than introspected because it is prompt text, not a
- * runtime contract — but `ai-collection.test.ts` checks the `page_public` list
- * against `schema.sql`, since that view is explicitly maintained and a column
- * added there should reach the model too.
- */
-export const READABLE_COLUMNS: Record<string, string[]> = {
-  page_public: [
-    "page_id", "tenant_id", "slug", "title", "excerpt", "tags", "date", "updated",
-    "published", "seo", "kind", "nav_label", "nav_order", "comments_enabled",
-    "in_feed", "access_tier", "price_amount", "content_type", "episode_number",
-    "season_number",
-  ],
-  post_like: ["tenant_id", "page_id", "member_issuer", "member_subject", "created_at"],
-  comment: [
-    "comment_id", "tenant_id", "page_id", "parent_id", "author_name", "body",
-    "created_at", "deleted_at", "pinned_at",
-  ],
-  content_view: ["content_view_id", "tenant_id", "slug", "title", "kind", "published", "updated"],
-  media: [
-    "media_id", "tenant_id", "storage_key", "original_name", "mime_type", "size",
-    "duration_seconds", "created_at",
-  ],
-};
-
 function tableReference(): string {
-  return CUSTOM_VIEW_ALLOWED_TABLES.map(
-    (table) => `- ${table}(${(READABLE_COLUMNS[table] ?? []).join(", ")})`,
-  ).join("\n");
+  return Object.entries(READABLE_COLUMNS)
+    .map(([table, columns]) => `- ${table}(${columns.join(", ")})`)
+    .join("\n");
 }
 
 export const COLLECTION_SYSTEM_PROMPT = [
@@ -69,7 +42,8 @@ export const COLLECTION_SYSTEM_PROMPT = [
   "  rejected without it)",
   "- reading ONLY these tables and columns:",
   tableReference(),
-  "- no SQL comments (-- or /* */); they are rejected",
+  "- no SQL comments (-- or /* */), no WITH and no subquery inside a subquery; they",
+  "  are rejected",
   "- posts are rows in page_public where kind = 'post' and published = 1",
   "- tags are stored as a JSON array in a text column, so match a tag with",
   "  tags LIKE '%\"thetag\"%'",

@@ -4,10 +4,9 @@ import { generateCollection } from "./generate-collection.js";
 import type { AICollectionProvider } from "./collection-provider.js";
 import {
   COLLECTION_SYSTEM_PROMPT,
-  READABLE_COLUMNS,
   buildCollectionRetryPrompt,
 } from "../../content/ai-collection.js";
-import { CUSTOM_VIEW_ALLOWED_TABLES } from "../../content/custom-view-sql.js";
+import { CUSTOM_VIEW_ALLOWED_TABLES, READABLE_COLUMNS } from "../../content/custom-view-sql.js";
 
 const GOOD = {
   name: "Fishing posts",

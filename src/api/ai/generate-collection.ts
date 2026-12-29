@@ -12,8 +12,8 @@ export type GenerateCollectionResult =
   | { ok: false; error: string };
 
 /** Both validators, as one message. Null when the draft is acceptable. */
-function reject(draft: CollectionDraft): string | null {
-  const queryError = validateCustomQuery(draft.query ?? "");
+async function reject(draft: CollectionDraft): Promise<string | null> {
+  const queryError = await validateCustomQuery(draft.query ?? "");
   if (queryError) return `Query: ${queryError}`;
   const templateError = validateCollectionTemplate(draft.template ?? "");
   if (templateError) return `Template: ${templateError}`;
@@ -42,7 +42,7 @@ export async function generateCollection(
     return { ok: false, error: "The model did not return a usable collection." };
   }
 
-  const firstError = reject(first.data);
+  const firstError = await reject(first.data);
   if (!firstError) return { ok: true, collection: first.data };
 
   const retry = collectionDraftSchema.safeParse(
@@ -54,7 +54,7 @@ export async function generateCollection(
     return { ok: false, error: firstError };
   }
 
-  const retryError = reject(retry.data);
+  const retryError = await reject(retry.data);
   if (retryError) {
     // Report the second failure: it is the one describing what is on the table
     // now, and repeating the first would be misleading.

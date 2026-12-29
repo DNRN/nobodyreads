@@ -297,7 +297,9 @@ set.
 
 Queries are read-only and scoped to your plot automatically: a query may read
 `page_public`, `post_like`, `comment`, `content_view` and `media`, must include
-`:tenant_id`, and must be a single `SELECT`.
+`:tenant_id`, and must be a single `SELECT` of at most 2,000 characters, without
+`WITH` and without a subquery inside another. The usual functions for text, dates,
+numbers and JSON are there.
 
 Start from a preset (All posts, By tag, Most liked, A series), or describe what
 you want and let the AI write both halves for you if you have a provider

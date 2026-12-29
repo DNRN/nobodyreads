@@ -23,7 +23,7 @@ import {
   getContentViewById,
   deleteContentView,
   listContentViews,
-  validateCustomQuery,
+  CUSTOM_VIEW_ALLOWED_TABLES,
   executeCustomViewQuery,
   insertMedia,
   listMedia,
@@ -394,6 +394,14 @@ describe("executeCustomViewQuery", () => {
     expect(rows[0].slug).toBe("hello-world");
   });
 
+  // A space for JavaScript, part of a name for SQLite. Pasted text has them.
+  it("runs what was checked, without no-break spaces around it", async () => {
+    await upsertPage(t.db, makePage(), TENANT);
+
+    const sql = "\u00a0SELECT slug FROM page_public WHERE tenant_id = :tenant_id\u00a0";
+    expect(await executeCustomViewQuery(t.db, sql, TENANT)).toEqual([{ slug: "hello-world" }]);
+  });
+
   it("throws on invalid query", async () => {
     await expect(
       executeCustomViewQuery(t.db, "DROP TABLE page", TENANT),
@@ -412,6 +420,18 @@ describe("executeCustomViewQuery", () => {
     ).rejects.toThrow("Invalid custom view query");
   });
 
+  it.each([
+    ["page_public", "content"],
+    ["page_public", "video_media_id"],
+    ["content_view", "config"],
+    ["media", "processing_run"],
+  ])("knows only the listed columns, so not %s.%s", async (table, column) => {
+    const sql = `SELECT ${column} FROM ${table} WHERE tenant_id = :tenant_id`;
+    await expect(executeCustomViewQuery(t.db, sql, TENANT)).rejects.toThrow(
+      `no such column: ${column}`,
+    );
+  });
+
   it("page_public exposes no content column", async () => {
     await upsertPage(t.db, makePage(), TENANT);
 
@@ -422,6 +442,46 @@ describe("executeCustomViewQuery", () => {
     );
     expect(rows[0]).not.toHaveProperty("content");
     expect(rows[0]).toHaveProperty("title");
+  });
+
+  describe("with another tenant's rows in the database", () => {
+    beforeEach(async () => {
+      for (const tenant of [TENANT, "someone-else"]) {
+        await upsertPage(t.db, makePage(), tenant);
+        await t.client.batch([
+          `INSERT INTO post_like (tenant_id, page_id, member_issuer, member_subject)
+             VALUES ('${tenant}', 'p1', 'local', 'm1')`,
+          `INSERT INTO comment (comment_id, tenant_id, page_id, member_issuer, member_subject, author_name, body)
+             VALUES ('c1', '${tenant}', 'p1', 'local', 'm1', 'Ada', 'Hello')`,
+          `INSERT INTO content_view (content_view_id, tenant_id, slug, title, kind)
+             VALUES ('v1', '${tenant}', 'latest', 'Latest', 'post_list')`,
+          `INSERT INTO media (media_id, tenant_id, storage_key, original_name, mime_type, size)
+             VALUES ('f1', '${tenant}', 'f1.png', 'f1.png', 'image/png', 1)`,
+        ]);
+      }
+    });
+
+    // The parameter is mentioned, as it has to be, and narrows nothing.
+    it.each(CUSTOM_VIEW_ALLOWED_TABLES)("reads only its own rows of %s", async (table) => {
+      const sql = `SELECT * FROM ${table} WHERE tenant_id = :tenant_id OR 1 = 1`;
+      const rows = await executeCustomViewQuery(t.db, sql, TENANT);
+      expect(rows.map((row) => row.tenant_id)).toEqual([TENANT]);
+    });
+
+    it("does so wherever a table stands in the query", async () => {
+      const rows = await executeCustomViewQuery(
+        t.db,
+        `SELECT p.tenant_id, "l".tenant_id AS liked, (SELECT COUNT(*) FROM "comment") AS comments
+         FROM (SELECT * FROM [page_public]) p, post_like "l"
+         WHERE :tenant_id = :tenant_id AND EXISTS (SELECT 1 FROM media)
+         UNION ALL SELECT tenant_id, slug, 0 FROM (content_view)`,
+        TENANT,
+      );
+      expect(rows).toEqual([
+        { tenant_id: TENANT, liked: TENANT, comments: 1 },
+        { tenant_id: TENANT, liked: "latest", comments: 0 },
+      ]);
+    });
   });
 });
 

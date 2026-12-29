@@ -127,7 +127,7 @@ async function migrateColumns(client: Client): Promise<void> {
  * `FROM page` → `FROM page_public`.
  *
  * Raw SQL rather than Drizzle so this module stays free of a `content/` import
- * cycle; `custom-view-sql.js` is dependency-free on purpose.
+ * cycle; `custom-view-sql.js` imports nothing from there on purpose.
  */
 async function warnOnDeniedCustomViews(client: Client): Promise<void> {
   try {
@@ -144,7 +144,7 @@ async function warnOnDeniedCustomViews(client: Client): Promise<void> {
       }
       if (!query) continue;
 
-      const error = validateCustomQuery(query);
+      const error = await validateCustomQuery(query);
       if (!error) continue;
 
       console.warn(

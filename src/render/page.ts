@@ -210,7 +210,7 @@ export async function resolvePageView(
       storage.url(key),
     );
     // A deleted file degrades to a plain post rather than a dead player.
-    if (audio && audio.durationSeconds !== null) {
+    if (audio?.url && audio.durationSeconds !== null) {
       episode = {
         audioUrl: audio.url,
         mimeType: audio.mimeType,

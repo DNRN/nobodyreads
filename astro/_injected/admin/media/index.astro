@@ -146,14 +146,16 @@ const postMedia = offeredPostFormats(ctx)
               {m.status !== "ready" && <span class="media-card-status">{m.failureReason ?? "Processing…"}</span>}
             </div>
             <div class="media-card-actions">
-              <button
-                type="button"
-                class="btn btn-ghost media-copy-btn"
-                data-url={m.url}
-                title="Copy URL"
-              >
-                Copy URL
-              </button>
+              {m.url && (
+                <button
+                  type="button"
+                  class="btn btn-ghost media-copy-btn"
+                  data-url={m.url}
+                  title="Copy URL"
+                >
+                  Copy URL
+                </button>
+              )}
               <form
                 method="POST"
                 action={`${mediaBase}/delete/${m.id}`}
@@ -506,7 +508,9 @@ const postMedia = offeredPostFormats(ctx)
           (m.status === "ready" ? "" : '<span class="media-card-status">' + escapeHtml(m.failureReason || "Processing\u2026") + "</span>") +
           "</div>" +
           '<div class="media-card-actions">' +
-          '<button type="button" class="btn btn-ghost media-copy-btn" data-url="' + escapeHtml(m.url) + '" title="Copy URL">Copy URL</button>' +
+          (m.url
+            ? '<button type="button" class="btn btn-ghost media-copy-btn" data-url="' + escapeHtml(m.url) + '" title="Copy URL">Copy URL</button>'
+            : "") +
           '<form method="POST" action="' + escapeHtml(mediaBase + "/delete/" + m.id) + '" onsubmit="return confirm(\'Delete this file permanently?\')" style="display:inline">' +
           '<button type="submit" class="btn btn-danger btn-sm">Delete</button>' +
           "</form>" +

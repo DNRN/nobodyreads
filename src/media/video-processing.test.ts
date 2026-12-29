@@ -334,6 +334,7 @@ describe("passthroughVideoPipeline", () => {
     expect(await rowIds()).toEqual(["v1"]);
     // The upload is what readers get, and there is no poster.
     expect(await getPlayableVideo(t.db, TENANT, "v1", (key) => key)).toMatchObject({ url: "v1.mp4", posterUrl: null });
+    expect(await listMedia(t.db, TENANT, (key) => key)).toMatchObject([{ id: "v1", url: "v1.mp4" }]);
     expect(await getPlayableVideo(t.db, "t2", "v1", (key) => key)).toBeNull();
   });
 });

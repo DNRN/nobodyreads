@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createTestDb, type TestDb } from "../test/db.js";
+import { seedVideo } from "../test/video.js";
 import type { Page, ContentView } from "./types.js";
 
 vi.mock("../shared/db.js", () => ({
@@ -432,6 +433,29 @@ describe("executeCustomViewQuery", () => {
     );
   });
 
+  it("doesn't tell the storage key of a video's original, only of what was made from it", async () => {
+    const { playback, poster } = await seedVideo(t.db, TENANT, "v1");
+    await insertMedia(
+      t.db,
+      { id: "m1", storageKey: "photo.png", originalName: "photo.png", mimeType: "image/png", size: 1 },
+      TENANT,
+    );
+
+    const read = (sql: string) => executeCustomViewQuery(t.db, sql, TENANT);
+
+    expect(
+      await read("SELECT role, storage_key FROM media WHERE tenant_id = :tenant_id ORDER BY role"),
+    ).toEqual([
+      { role: null, storage_key: "photo.png" },
+      { role: "playback", storage_key: playback },
+      { role: "poster", storage_key: poster },
+      { role: "source", storage_key: null },
+    ]);
+    expect(
+      await read("SELECT 1 FROM media WHERE tenant_id = :tenant_id AND storage_key LIKE 'original%'"),
+    ).toEqual([]);
+  });
+
   it("page_public exposes no content column", async () => {
     await upsertPage(t.db, makePage(), TENANT);
 
@@ -500,6 +524,23 @@ describe("media queries", () => {
     expect(item).not.toBeNull();
     expect(item!.originalName).toBe("photo.png");
     expect(item!.url).toBe("/media/abc.png");
+  });
+
+  it("gives a video the address of what readers play, once there is something to play", async () => {
+    await seedVideo(t.db, TENANT, "processing", "processing");
+    await seedVideo(t.db, TENANT, "failed", "failed");
+    const { playback } = await seedVideo(t.db, TENANT, "ready");
+
+    const items = await listMedia(t.db, TENANT, urlFn);
+
+    expect(Object.fromEntries(items.map((m) => [m.id, m.url]))).toEqual({
+      processing: null,
+      failed: null,
+      ready: `/media/${playback}`,
+    });
+    // Under no other name either.
+    expect(JSON.stringify(items)).not.toContain("original-of");
+    expect(JSON.stringify(await getMediaById(t.db, "ready", TENANT, urlFn))).not.toContain("original-of");
   });
 
   it("lists media newest first", async () => {

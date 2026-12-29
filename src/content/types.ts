@@ -169,7 +169,6 @@ export type MediaRole = "source" | "playback" | "poster";
 /** An uploaded media file (image, video, audio, etc.). */
 export interface Media {
   id: string;
-  storageKey: string;
   originalName: string;
   mimeType: string;
   size: number;
@@ -185,8 +184,12 @@ export interface Media {
   /** "source" = a video uploaded for a post; null = a plain library file. */
   role: MediaRole | null;
   createdAt: string;
-  /** Public URL to access the file (computed, not stored). */
-  url: string;
+  /**
+   * Public URL to access the file (computed, not stored). A video's is that of
+   * what readers play, and null until it is ready. Nothing here says where its
+   * original is: a phone writes the place of recording into one.
+   */
+  url: string | null;
 }
 
 /** A video that is ready to play, as a reader's player needs it. */

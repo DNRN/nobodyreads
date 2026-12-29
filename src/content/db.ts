@@ -1,7 +1,7 @@
 import { eq, and, desc, asc, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { page, pageRedirect, contentView } from "./schema.js";
 import { media } from "../media/schema.js";
-import { mediaStatus } from "../media/video-processing.js";
+import { mediaStatus, selectFiles, servedFile, type SelectedFile } from "../media/video-processing.js";
 import { getRawClient } from "../shared/db.js";
 import { scopeToTenant, validateCustomQuery } from "./custom-view-sql.js";
 import { formatFromContentType, postFormat } from "./formats.js";
@@ -860,22 +860,21 @@ export async function upsertPage(
 
 // --- Media queries ---
 
-type MediaRow = typeof media.$inferSelect;
-
-function toMedia(row: MediaRow, urlFn: (key: string) => string): Media {
+function toMedia(found: SelectedFile, urlFn: (key: string) => string): Media {
+  const { file } = found;
+  const served = servedFile(found);
   return {
-    id: row.mediaId,
-    storageKey: row.storageKey,
-    originalName: row.originalName,
-    mimeType: row.mimeType,
-    size: row.size,
-    durationSeconds: row.durationSeconds ?? null,
-    width: row.width ?? null,
-    height: row.height ?? null,
-    ...mediaStatus(row),
-    role: (row.role as MediaRole | null) ?? null,
-    createdAt: row.createdAt,
-    url: urlFn(row.storageKey),
+    id: file.mediaId,
+    originalName: file.originalName,
+    mimeType: file.mimeType,
+    size: file.size,
+    durationSeconds: file.durationSeconds ?? null,
+    width: file.width ?? null,
+    height: file.height ?? null,
+    ...mediaStatus(file),
+    role: (file.role as MediaRole | null) ?? null,
+    createdAt: file.createdAt,
+    url: served && urlFn(served.storageKey),
   };
 }
 
@@ -912,12 +911,10 @@ export async function listMedia(
   tenantId: string,
   urlFn: (key: string) => string
 ): Promise<Media[]> {
-  const rows = await db
-    .select()
-    .from(media)
+  const files = await selectFiles(db)
     .where(and(eq(media.tenantId, tenantId), isNull(media.sourceMediaId)))
     .orderBy(desc(media.createdAt));
-  return rows.map((row) => toMedia(row, urlFn));
+  return files.map((found) => toMedia(found, urlFn));
 }
 
 /** Fetch a single media item by id. */
@@ -927,10 +924,8 @@ export async function getMediaById(
   tenantId: string,
   urlFn: (key: string) => string
 ): Promise<Media | null> {
-  const rows = await db
-    .select()
-    .from(media)
+  const [found] = await selectFiles(db)
     .where(and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId)))
     .limit(1);
-  return rows.length > 0 ? toMedia(rows[0], urlFn) : null;
+  return found ? toMedia(found, urlFn) : null;
 }

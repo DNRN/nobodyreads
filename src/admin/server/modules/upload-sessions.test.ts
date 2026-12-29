@@ -10,7 +10,7 @@ import { z } from "zod";
 import { createTestDb, type TestDb } from "../../../test/db.js";
 import { makeWav, WAV_SAMPLE_RATE as SAMPLE_RATE } from "../../../test/wav.js";
 import { LocalMediaStorage } from "../../../media/storage.js";
-import { uploadSession } from "../../../media/schema.js";
+import { media, uploadSession } from "../../../media/schema.js";
 import { UPLOAD_CHUNK_BYTES } from "../../../media/upload/session.js";
 import { passthroughVideoPipeline } from "../../../media/video-passthrough.js";
 import type { VideoPipeline, VideoProcessingEvent } from "../../../media/video-processing.js";
@@ -118,9 +118,9 @@ describe("chunked upload sessions", () => {
     const item = Completed.parse(await res.json());
     expect(item.durationSeconds).toBe(Math.round((file.length - 44) / SAMPLE_RATE));
 
-    const [stored] = await listMedia(t.db, TENANT, (k) => k);
+    const [stored] = await t.db.select().from(media);
     expect(stored).toMatchObject({
-      id: item.id,
+      mediaId: item.id,
       mimeType: "audio/wav",
       size: file.length,
       durationSeconds: item.durationSeconds,
@@ -356,8 +356,8 @@ describe("video uploads", () => {
     expect(video).toMatchObject({
       status: "ready", mimeType: "video/mp4", width: 54, height: 96, durationSeconds: 3,
     });
-    const [stored] = await listMedia(t.db, TENANT, (k) => k);
-    expect(stored).toMatchObject({ id: video.id, role: "source", originalName: "portrait.mov" });
+    const [stored] = await t.db.select().from(media);
+    expect(stored).toMatchObject({ mediaId: video.id, role: "source", originalName: "portrait.mov" });
     expect(stored.storageKey).toMatch(/^tenants\/t1\/[\w-]+\.mp4$/);
     // The address of what a video is processed into has its id in it. The
     // original, with the place it was recorded, mustn't be found from there.
@@ -373,9 +373,11 @@ describe("video uploads", () => {
 
     const [a, b] = await Promise.all([complete(app, sessionId), complete(app, sessionId)]);
 
-    const won = a.status === 201 ? a : b;
-    const video = Video.parse(await won.json());
+    const answer = await (a.status === 201 ? a : b).text();
+    const video = Video.parse(JSON.parse(answer));
     expect(video.status).toBe("processing");
+    // The address of the original stays with the host.
+    expect(answer).not.toContain(started[0].storageKey);
     expect(started).toHaveLength(1);
     expect(started[0]).toMatchObject({
       tenantId: TENANT,

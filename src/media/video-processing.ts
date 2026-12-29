@@ -250,11 +250,18 @@ export async function failVideoProcessing(
     );
 }
 
+/** A file and, for a video, what its current run made. */
+export interface SelectedFile {
+  file: typeof media.$inferSelect;
+  playback: { storageKey: string; mimeType: string } | null;
+  poster: { storageKey: string } | null;
+}
+
 /**
- * A library file and, for a video, what its current run made. One query, by
- * primary key throughout: every view of a video post runs it.
+ * Selects a `SelectedFile` for each row; the caller adds the `where`. What a run
+ * made is found by primary key: every view of a video post runs this.
  */
-async function findWithDerived(db: Database, tenantId: string, mediaId: string) {
+export function selectFiles(db: Database) {
   const playback = alias(media, "playback");
   const poster = alias(media, "poster");
   // The id `derivedMediaId` gives the file. No run, no match.
@@ -263,7 +270,7 @@ async function findWithDerived(db: Database, tenantId: string, mediaId: string) 
       eq(file.mediaId, sql`${media.processingRun} || ${derivedMediaId("", role)}`),
       eq(file.tenantId, media.tenantId),
     );
-  const [found] = await db
+  return db
     .select({
       file: media,
       playback: { storageKey: playback.storageKey, mimeType: playback.mimeType },
@@ -271,7 +278,24 @@ async function findWithDerived(db: Database, tenantId: string, mediaId: string) 
     })
     .from(media)
     .leftJoin(playback, madeBy(playback, "playback"))
-    .leftJoin(poster, madeBy(poster, "poster"))
+    .leftJoin(poster, madeBy(poster, "poster"));
+}
+
+/**
+ * The file to point people at: a library file itself or, for a video, what
+ * readers play. Null for a video that isn't ready.
+ *
+ * Never give out where a video's `file` is instead: a phone writes the place of
+ * recording into one. Only a pipeline that makes no file of its own has readers
+ * play that.
+ */
+export function servedFile({ file, playback }: SelectedFile) {
+  return mediaStatus(file).status === "ready" ? (playback ?? file) : null;
+}
+
+/** One library file, with what `selectFiles` finds. */
+async function findWithDerived(db: Database, tenantId: string, mediaId: string) {
+  const [found] = await selectFiles(db)
     .where(
       and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId), isNull(media.sourceMediaId)),
     )
@@ -291,17 +315,19 @@ export async function getPlayableVideo(
   urlFn: (key: string) => string,
 ): Promise<PlayableVideo | null> {
   const found = await findWithDerived(db, tenantId, mediaId);
-  if (found?.file.role !== "source" || mediaStatus(found.file).status !== "ready") return null;
-  const { file, playback, poster } = found;
-  const plays = playback ?? file;
-  return {
-    url: urlFn(plays.storageKey),
-    mimeType: plays.mimeType,
-    width: file.width,
-    height: file.height,
-    durationSeconds: file.durationSeconds,
-    posterUrl: poster && urlFn(poster.storageKey),
-  };
+  if (found?.file.role !== "source") return null;
+  const { file, poster } = found;
+  const plays = servedFile(found);
+  return (
+    plays && {
+      url: urlFn(plays.storageKey),
+      mimeType: plays.mimeType,
+      width: file.width,
+      height: file.height,
+      durationSeconds: file.durationSeconds,
+      posterUrl: poster && urlFn(poster.storageKey),
+    }
+  );
 }
 
 /** What the editor shows while a video is on its way. */

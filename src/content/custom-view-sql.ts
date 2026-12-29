@@ -53,6 +53,15 @@ export const READABLE_COLUMNS: Record<string, readonly string[]> = {
 export const CUSTOM_VIEW_ALLOWED_TABLES = Object.keys(READABLE_COLUMNS);
 
 /**
+ * What a query gets for a readable column that not every row gives out. The
+ * address of a video's original follows from its key, and nobody is told that one
+ * (`servedFile`). The files made from the video keep theirs.
+ */
+const WITHHELD: Record<string, string> = {
+  "media.storage_key": "iif(role = 'source', NULL, storage_key)",
+};
+
+/**
  * The functions a custom query may call. A list, because some of the others reach
  * out of the query: a local database can come with `readfile` and `writefile`.
  */
@@ -110,10 +119,10 @@ function nameIn(token: string): string | null {
  * for a query that passed `validateCustomQuery`, which can't say `main.comment`.
  */
 export function scopeToTenant(sql: string): string {
-  const tables = Object.entries(READABLE_COLUMNS).map(
-    ([table, columns]) =>
-      `${table} AS (SELECT ${columns.join(", ")} FROM main.${table} WHERE tenant_id = :tenant_id)`,
-  );
+  const tables = Object.entries(READABLE_COLUMNS).map(([table, columns]) => {
+    const values = columns.map((column) => `${WITHHELD[`${table}.${column}`] ?? column} AS ${column}`);
+    return `${table} AS (SELECT ${values.join(", ")} FROM main.${table} WHERE tenant_id = :tenant_id)`;
+  });
   return `WITH ${tables.join(", ")} ${sql.trim()}`;
 }
 

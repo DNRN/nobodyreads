@@ -287,13 +287,15 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
     return c.json(
       {
         id: mediaId,
-        url: storage.url(storageKey),
         mimeType,
         size,
         durationSeconds,
-        // A video also says where processing stands: a pipeline with nothing
-        // to do is finished by now, and one that couldn't start has failed.
-        ...(video && (await getMediaProgress(db, tenantId, mediaId, (key) => storage.url(key)))),
+        // A video says where processing stands, and not where the upload is: a
+        // pipeline with nothing to do is finished by now, and one that couldn't
+        // start has failed.
+        ...(video
+          ? await getMediaProgress(db, tenantId, mediaId, (key) => storage.url(key))
+          : { url: storage.url(storageKey) }),
       },
       201,
     );

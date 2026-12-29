@@ -269,7 +269,7 @@ site-template editor iframe, which render *saved* content from the DB.
 
 ### Collections (`content_view`)
 
-A custom collection is two halves: a SQL query (`custom-view-sql.ts`) and a **template** (`src/content/collection-template.ts`). SQLite itself decides which tables a query reads: it looks them up in an empty database that knows only the readable ones. Functions have to be on a list, and when the query runs, each of those tables holds one tenant's rows and its listed columns. The template is literal HTML plus `{{field}}`, `{{#each rows}}`, `{{#if field}}` and a fixed helper set (`url`, `postUrl`, `date`); values are HTML-escaped and there is no raw-output form. It replaced a JavaScript function body run through `new Function(...)` on the server, which had `process.env` in scope and so had to be disabled behind `CUSTOM_VIEW_JS_TEMPLATES`. Nothing executes now, so that flag is gone and custom collections work on every deployment, multi-tenant included. Templates are parse-checked at save time as well as at render.
+A custom collection is two halves: a SQL query (`custom-view-sql.ts`) and a **template** (`src/content/collection-template.ts`). SQLite itself decides which tables a query reads: it looks them up in an empty database that knows only the readable ones. Functions have to be on a list, and when the query runs, each of those tables holds one tenant's rows and its listed columns, with a NULL for the `storage_key` of an uploaded video (see [Large uploads](#large-uploads)). The template is literal HTML plus `{{field}}`, `{{#each rows}}`, `{{#if field}}` and a fixed helper set (`url`, `postUrl`, `date`); values are HTML-escaped and there is no raw-output form. It replaced a JavaScript function body run through `new Function(...)` on the server, which had `process.env` in scope and so had to be disabled behind `CUSTOM_VIEW_JS_TEMPLATES`. Nothing executes now, so that flag is gone and custom collections work on every deployment, multi-tenant included. Templates are parse-checked at save time as well as at render.
 
 With an AI provider configured, **Build it** drafts a collection from the description via `POST {admin}/ai/collection`. It is the third capability on the shared `StructuredCaller` (after theming and moderation): `ai-collection.ts` holds the schema and the prompt — which names every readable table and column and the template grammar — and `generate-collection.ts` puts whatever comes back through `validateCustomQuery` and `validateCollectionTemplate` before any caller sees it, retrying once with the rejection fed back. Nothing is stored; the draft lands in the editor as unsaved work and is saved through the ordinary collection route.
 
@@ -443,7 +443,17 @@ sent.
 
 The stored file's name is random and not its media id, which appears in the URL of
 whatever a video is processed into. A phone writes the place of recording into a
-video, so nobody should be able to work out where the original is.
+video, so nobody should be able to work out where the original is. Unless it is
+what readers play, nobody is told either, its author included. For a video:
+
+- `Media.url`, as in the answer to `GET /admin/media/list`, is the address of what
+  readers play, and null until it is ready.
+- `complete` and `GET /admin/media/:id/status` say how processing stands. The only
+  address they give is the poster's, once there is one.
+- `storage_key` is always NULL in a collection. The files made from the video have
+  theirs.
+
+A host finds the original in the `media` table, and in the events it is handed.
 
 ### Video processing
 

@@ -50,7 +50,7 @@ export function createViewRoutes(ctx: AdminModuleContext): Hono {
     if (kind === "custom") {
       // Reject at save time, not only at render time — a custom collection's
       // query runs server-side and its rows land on a public page.
-      const queryError = validateCustomQuery(data.query ?? "");
+      const queryError = await validateCustomQuery(data.query ?? "");
       if (queryError) {
         return c.json({ error: "Validation failed", details: [{ message: queryError }] }, 400);
       }
@@ -142,7 +142,7 @@ export function createViewRoutes(ctx: AdminModuleContext): Hono {
     const query = body.query?.trim() ?? "";
     const template = body.template ?? "";
 
-    const queryError = validateCustomQuery(query);
+    const queryError = await validateCustomQuery(query);
     if (queryError) return c.json({ error: queryError }, 400);
 
     const templateError = validateCollectionTemplate(template);

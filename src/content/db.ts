@@ -3,7 +3,7 @@ import { page, pageRedirect, contentView } from "./schema.js";
 import { media } from "../media/schema.js";
 import { mediaStatus } from "../media/video-processing.js";
 import { getRawClient } from "../shared/db.js";
-import { validateCustomQuery } from "./custom-view-sql.js";
+import { scopeToTenant, validateCustomQuery } from "./custom-view-sql.js";
 import { formatFromContentType, postFormat } from "./formats.js";
 import { deriveExcerpt } from "../shared/excerpt.js";
 import type { Database } from "../db/index.js";
@@ -448,7 +448,7 @@ export async function auditCustomViews(
     const query = (view.config as CustomViewConfig).query;
     if (!query) continue;
 
-    const error = validateCustomQuery(query);
+    const error = await validateCustomQuery(query);
     if (error) issues.push({ id: view.id, slug: view.slug, title: view.title, error });
   }
 
@@ -528,17 +528,13 @@ export async function upsertContentView(
 
 // --- Custom view query execution ---
 
-// Validation lives in its own dependency-free module so the boot-time audit in
-// shared/db.ts can reuse it without an import cycle. Re-exported here because
-// this is where callers expect to find it.
-export {
-  validateCustomQuery,
-  deniedQueryTables,
-  CUSTOM_VIEW_ALLOWED_TABLES,
-} from "./custom-view-sql.js";
+// Validation lives in its own module so the boot-time audit in shared/db.ts can
+// reuse it without an import cycle. Re-exported here because this is where
+// callers expect to find it.
+export { validateCustomQuery, CUSTOM_VIEW_ALLOWED_TABLES } from "./custom-view-sql.js";
 
 /**
- * Execute a custom SQL query for a view.
+ * Execute a custom SQL query for a view, over this tenant's rows only.
  * Uses the raw libSQL client since user-defined queries use named parameters
  * (:tenant_id) which aren't supported by Drizzle's query builder.
  */
@@ -547,12 +543,12 @@ export async function executeCustomViewQuery(
   query: string,
   tenantId: string
 ): Promise<Record<string, unknown>[]> {
-  const error = validateCustomQuery(query);
+  const error = await validateCustomQuery(query);
   if (error) throw new Error(`Invalid custom view query: ${error}`);
 
   const client = getRawClient();
   const result = await client.execute({
-    sql: query,
+    sql: scopeToTenant(query),
     args: { tenant_id: tenantId },
   });
 

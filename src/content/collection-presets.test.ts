@@ -11,8 +11,8 @@ import { validateCustomQuery, CUSTOM_VIEW_ALLOWED_TABLES } from "./custom-view-s
 describe("every preset is savable as-is", () => {
   it.each(COLLECTION_PRESETS.map((p) => [p.id, p] as const))(
     "%s passes query validation",
-    (_id, preset) => {
-      expect(validateCustomQuery(preset.query)).toBeNull();
+    async (_id, preset) => {
+      expect(await validateCustomQuery(preset.query)).toBeNull();
     },
   );
 
@@ -58,7 +58,7 @@ describe("preset queries stay inside the allowlist", () => {
       (m) => m[1]!.toLowerCase(),
     );
     for (const table of joined) {
-      expect(CUSTOM_VIEW_ALLOWED_TABLES as readonly string[]).toContain(table);
+      expect(CUSTOM_VIEW_ALLOWED_TABLES).toContain(table);
     }
   });
 });

@@ -35,9 +35,9 @@ emailed.
 ## Consequences
 
 - One column added through the usual three-place contract (Drizzle def,
-  `schema.sql`, `migrateColumns()`). Existing published posts are backfilled
-  with `notified_at = COALESCE(updated, date)` so nothing already sent is ever
-  re-sent.
+  `schema.sql`, `ADDED_COLUMNS` in `src/shared/db.ts`). Existing published
+  posts are backfilled with `notified_at = COALESCE(updated, date)` so nothing
+  already sent is ever re-sent.
 - `/editor/save` without `notify` (API callers, the no-JS form) publishes
   **without** email — a behaviour change, documented in `docs/overview.md`.
   The `npm run post` CLI has no dialog and keeps emailing on first publish,

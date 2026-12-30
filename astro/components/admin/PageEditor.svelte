@@ -8,6 +8,7 @@
   import { altFromName, altWithDefaultWidth, imageMarkdown } from "nobodyreads/image-markdown";
   import { embedToken } from "nobodyreads/embed-token";
   import { missingMediaMessage, postFormat } from "nobodyreads/post-formats";
+  import { uploadPicture } from "nobodyreads/upload-client";
   import { slugify } from "nobodyreads/slugify";
   import MediaPicker from "./MediaPicker.svelte";
   import CollectionPicker from "./CollectionPicker.svelte";
@@ -71,7 +72,6 @@
   let kind = $state<PageKind>(initialKind);
   const kindLabel = $derived(kind === "home" ? "Home" : kind === "page" ? "Page" : "Post");
 
-  const uploadUrl = `${adminBase}/media/upload`;
   const saveUrl = `${editorBase}/save`;
 
   const p: Page = page ?? ({
@@ -561,20 +561,6 @@
     settingsBtnEl?.focus();
   }
 
-  async function uploadImage(file: File): Promise<string> {
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch(uploadUrl, {
-      method: "POST",
-      headers: { Accept: "application/json" },
-      credentials: "same-origin",
-      body: fd,
-    });
-    if (!res.ok) throw new Error("Upload failed");
-    const data = await res.json();
-    return data.url as string;
-  }
-
   // --- Image insertion -----------------------------------------------------
   // Two paths, because the two modes hold the document in different places:
   // Crepe owns a ProseMirror doc, Source mode is a plain textarea.
@@ -921,8 +907,14 @@
             const nodes: any[] = [];
             for (const file of Array.from(files)) {
               if (!file.type.startsWith("image/")) continue;
-              const url = await uploadImage(file);
-              nodes.push(image.create({ src: url, alt: altWithDefaultWidth(file.name) }));
+              // Caught here: the plugin only logs, and leaves its placeholder
+              // in the text for good.
+              try {
+                const url = await uploadPicture(file, adminBase);
+                nodes.push(image.create({ src: url, alt: altWithDefaultWidth(file.name) }));
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : "The upload failed. Try again.", "error", 5000);
+              }
             }
             return nodes;
           },
@@ -1637,13 +1629,7 @@
   {/if}
 
   {#if pickerOpen}
-    <MediaPicker
-      listUrl={`${adminBase}/media/list`}
-      upload={uploadImage}
-      onSelect={insertImage}
-      onClose={closePicker}
-      onError={(m) => showToast(m, "error", 4000)}
-    />
+    <MediaPicker {adminBase} onSelect={insertImage} onClose={closePicker} />
   {/if}
 
   {#if collectionPickerOpen}

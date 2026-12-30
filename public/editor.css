@@ -2259,6 +2259,10 @@
 	min-height: 200px;
 }
 
+.media-modal-body .error {
+	margin-bottom: 0.75rem;
+}
+
 .media-modal-loading,
 .media-modal-empty {
 	text-align: center;

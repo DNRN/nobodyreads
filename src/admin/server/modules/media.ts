@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { extname } from "node:path";
 import { insertMedia, listMedia } from "../../../content/db.js";
 import { POST_FORMATS } from "../../../content/formats.js";
+import { UnreadableFileError } from "../../../media/upload/bytes.js";
+import { cleanPicture } from "../../../media/upload/picture.js";
 import { deleteMedia, getMediaProgress } from "../../../media/video-processing.js";
 import { resolveEffectiveComfyConfig, isComfyConfigured } from "../../../api/ai/comfy/config.js";
 import { generateImage } from "../../../api/ai/generate-image.js";
@@ -52,9 +54,14 @@ export function createMediaRoutes(ctx: AdminModuleContext): Hono {
       return c.json({ error }, 415);
     }
 
+    let buffer: Buffer;
+    try {
+      buffer = await cleanPicture(Buffer.from(await file.arrayBuffer()));
+    } catch (err) {
+      if (err instanceof UnreadableFileError) return c.json({ error: err.message }, 422);
+      throw err;
+    }
     const storageKey = `${keyPrefix}${mediaId}${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
-
     const stored = await storage.put(storageKey, buffer, file.type);
 
     await insertMedia(

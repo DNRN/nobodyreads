@@ -61,7 +61,7 @@ export interface MediaUploadedEvent {
   mimeType: string;
   size: number;
   /**
-   * The bytes as uploaded. Handed over directly rather than made re-readable
+   * The bytes as stored. Handed over directly rather than made re-readable
    * from storage, so a host screening uploads never has to make unreviewed
    * media publicly fetchable in order to look at it.
    *

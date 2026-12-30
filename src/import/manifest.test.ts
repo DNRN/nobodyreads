@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { MediaStorage, StoredFile } from "../media/storage.js";
 import { createTestDb } from "../test/db.js";
@@ -100,6 +102,30 @@ describe("stageMedia", () => {
 
     const rows = await t.client.execute("SELECT storage_key, original_name, mime_type FROM media");
     expect(rows.rows).toHaveLength(2);
+  });
+
+  it("takes out what a camera wrote into a picture, and leaves out one it can't", async () => {
+    const t = await createTestDb();
+    const { storage, stored } = fakeStorage();
+    const fixtures = join(import.meta.dirname, "../media/upload/fixtures");
+    const plain = await readFile(join(fixtures, "plain.png"));
+
+    const { manifest, unstaged } = await stageMedia({
+      db: t.db,
+      storage,
+      tenantId: "t1",
+      assets: new Map([
+        ["billeder/hero.png", await readFile(join(fixtures, "phone.png"))],
+        ["billeder/labeløst.jpg", Buffer.from("49492a0008000000", "hex")], // really a TIFF
+      ]),
+      outline,
+      htmlName: "index.html",
+    });
+
+    expect(manifest.map((entry) => stored.get(entry.key)?.bytes.equals(plain))).toEqual([true]);
+    expect(unstaged).toContain("billeder/labeløst.jpg");
+    const rows = await t.client.execute("SELECT size FROM media");
+    expect(rows.rows.map((row) => row.size)).toEqual([plain.length]);
   });
 
   it("honors the tenant key prefix the admin upload route uses", async () => {

@@ -71,7 +71,7 @@ Published entry points (`package.json` `exports`):
 | `nobodyreads/community` | Memberships, post likes, local member accounts, `ResolveMember` |
 | `nobodyreads/federation` | Federated sign-in client (delegate auth to a community hub) |
 | `nobodyreads/post-formats` | `POST_FORMATS` and what goes with it, for browser code |
-| `nobodyreads/upload-client` | The browser's end of a [large upload](#large-uploads) |
+| `nobodyreads/upload-client` | The browser's end of an upload into the library: `uploadPicture` for a picture, the rest for [large uploads](#large-uploads) |
 
 The CLI binary `nobodyreads` points at `dist/standalone.js`.
 
@@ -93,7 +93,7 @@ src/
     server/             # Hono admin route factories (content, views, theme, media, auth)
     client/             # Browser editor bundles (CodeMirror 6), built to public/
   subscription/         # Email subscribers + notification routes
-  media/                # Storage backends (local, GCS, S3), chunked uploads, video processing
+  media/                # Storage backends (local, GCS, S3), picture cleaning, chunked uploads, video processing
   template/             # Site template: design tokens, section components, CSS/HTML generation
   shared/               # DB init, HTTP helpers, SEO, site settings, site template revisions
   astro/                # Astro integration + admin context types
@@ -384,7 +384,7 @@ The host Astro app must populate this via middleware before any admin page rende
 | `content` | `/editor/save`, `/editor/delete/:id`, `/editor/notify/:id` | Page CRUD; emails subscribers once per post when the publish dialog asks (`notify=on`), or later via "Email subscribers now" |
 | `views` | `/collections/save`, `/collections/delete` | Collection CRUD |
 | `theme` | `/layout/*`, `/settings/*` | Template revisions, site settings |
-| `media` | `/media/list`, `/media/upload`, `/media/generate`, `/media/:id/status`, `/media/delete/:id` | The library. `/media/upload` takes images and documents in one request and refuses audio and video |
+| `media` | `/media/list`, `/media/upload`, `/media/generate`, `/media/:id/status`, `/media/delete/:id` | The library. `/media/upload` takes images and documents in one request, cleans the images (see [Pictures](#pictures)) and refuses audio and video |
 | `upload-sessions` | `/media/upload-session/*` | Audio and video, in parts (see [Large uploads](#large-uploads)) |
 
 Admin route factories accept `{ db, storage, tenantId, urlPrefix }` so hosts can mount them anywhere.
@@ -412,6 +412,30 @@ A host with a backend of its own implements `MediaStorage`. Besides whole-buffer
 (`assemble`) and read a byte range (`openRead(key, { start, end })`, both ends
 included). All three writes take a `cacheControl`. A key is never rewritten once
 something points at it, so a host may mark its files immutable.
+
+### Pictures
+
+Readers get a picture's file itself, and a phone writes into it where it was taken.
+So before a picture is stored, `cleanPicture` (`src/media/upload/picture.ts`) takes
+out what cameras and apps wrote: the place, the time, the camera, the author's name
+and copyright, the small copy from before it was cropped, the clip of a moving photo.
+What it takes to show the picture stays: the pixels, untouched, the colour profile,
+which way up it goes and how large it asks to be. The uploaded file isn't kept.
+
+| File | Becomes |
+|---|---|
+| JPEG, PNG, WebP | The file without any of that. An HDR JPEG becomes an ordinary one, and a file that stops short is kept as far as it goes |
+| HEIC, AVIF | The same file with the notes blanked, because its parts find each other by their place in it. Its own thumbnail stays, and so do the times in the tracks of an animated one. Refused when it can't be read to the end |
+| TIFF, camera RAW, JPEG XL, JPEG 2000 | Refused, with a reason for the author |
+| GIF, SVG, PDF and the rest | Stored as uploaded |
+
+The library's upload and the HTML import both do this. The import leaves out a
+picture that is refused and lists it with the others it couldn't use.
+
+Not cleaned are audio, video on a site that plays it as uploaded, and pictures
+uploaded before this existed. To clean one of those, upload it again, use the new one
+and delete the old one. A generated picture keeps what its generator wrote, which can
+include the prompt.
 
 ### Large uploads
 

@@ -1389,22 +1389,5 @@ ${fontHref ? `<link rel="stylesheet" href="${fontHref}">` : ""}
 </form>
 
 {#if logoPickerOpen}
-  <MediaPicker
-    listUrl={`${adminBase}/media/list`}
-    upload={async (file: File) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch(`${adminBase}/media/upload`, {
-        method: "POST",
-        headers: { Accept: "application/json" },
-        credentials: "same-origin",
-        body: fd,
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      return (await res.json()).url as string;
-    }}
-    onSelect={onLogoPicked}
-    onClose={() => (logoPickerOpen = false)}
-    onError={(m: string) => console.error(m)}
-  />
+  <MediaPicker {adminBase} onSelect={onLogoPicked} onClose={() => (logoPickerOpen = false)} />
 {/if}

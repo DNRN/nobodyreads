@@ -5,16 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestDb, type TestDb } from "../../test/db.js";
 import { makeWav } from "../../test/wav.js";
+import { createMediaRoutes } from "../../admin/server/modules/media.js";
 import { createUploadSessionRoutes } from "../../admin/server/modules/upload-sessions.js";
 import { listMedia } from "../../content/db.js";
 import { LocalMediaStorage } from "../storage.js";
 import { UPLOAD_CHUNK_BYTES } from "./session.js";
-import { uploadInParts, uploadLimits } from "./client.js";
+import { uploadInParts, uploadLimits, uploadPicture } from "./client.js";
 
 /**
- * The browser's end of a chunked upload, against the server's real one. What
- * matters: megabytes that arrived are not sent again, and an upload the server
- * won't have doesn't come back.
+ * The browser's end of an upload, against the server's real one. What matters:
+ * megabytes that arrived are not sent again, and an upload the server won't have
+ * doesn't come back, but its reason reaches the author.
  */
 
 const TENANT = "_default";
@@ -33,12 +34,9 @@ beforeEach(async () => {
   const storage = new LocalMediaStorage(dir);
   await storage.init();
   const app = new Hono();
-  app.route(
-    "/admin",
-    createUploadSessionRoutes({
-      db: t.db, storage, tenantId: TENANT, urlPrefix: "", adminBase: "/admin", editorBase: "/admin/editor",
-    }),
-  );
+  const ctx = { db: t.db, storage, tenantId: TENANT, urlPrefix: "", adminBase: "/admin", editorBase: "/admin/editor" };
+  app.route("/admin", createUploadSessionRoutes(ctx));
+  app.route("/admin", createMediaRoutes(ctx));
 
   saved = new Map();
   vi.stubGlobal("localStorage", {
@@ -163,6 +161,17 @@ it("leaves nothing behind when the author cancels", async () => {
   expect(asked).not.toContain("PUT /id/parts/2");
   await vi.waitFor(async () => expect(await readdir(join(dir, "upload-sessions"), { recursive: true })).toHaveLength(1));
   expect(saved.size).toBe(0);
+});
+
+it("uploads a picture, or passes on why the server won't have it", async () => {
+  const picture = (hex: string, name: string) => new File([Buffer.from(hex, "hex")], name);
+
+  const url = await uploadPicture(picture("ffd8ffd9", "a.jpg"), "/admin");
+
+  expect(await listMedia(t.db, TENANT, (key) => `/media/${key}`)).toMatchObject([{ url, originalName: "a.jpg" }]);
+  await expect(uploadPicture(picture("49492a00", "b.tif"), "/admin")).rejects.toThrow(/Export it as a JPEG/);
+  trouble = () => new Response("Bad gateway", { status: 502 });
+  await expect(uploadPicture(picture("ffd8ffd9", "c.jpg"), "/admin")).rejects.toThrow("c.jpg couldn't be uploaded");
 });
 
 it("knows how large a file may be, for each format that can be uploaded", async () => {

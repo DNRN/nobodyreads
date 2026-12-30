@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { Hono } from "hono";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -13,7 +13,7 @@ import {
 } from "../../../media/video-processing.js";
 import { insertMedia, listMedia } from "../../../content/db.js";
 import { createMediaRoutes } from "./media.js";
-import type { AdminModuleContext } from "./types.js";
+import type { AdminModuleContext, MediaUploadedEvent } from "./types.js";
 
 /**
  * The single-request upload route refuses audio and video: both have to come
@@ -109,6 +109,31 @@ describe("POST /media/upload", () => {
 
     expect(res.status).toBe(200);
     expect(await listMedia(t.db, TENANT, (k) => k)).toHaveLength(1);
+  });
+
+  it("stores a photo without what the phone wrote into it, and shows the host only that", async () => {
+    const fixtures = join(import.meta.dirname, "../../../media/upload/fixtures");
+    const plain = await readFile(join(fixtures, "plain.jpg"));
+    const phone = new File([await readFile(join(fixtures, "phone.jpg"))], "IMG_1.jpg", { type: "image/jpeg" });
+    const seen: MediaUploadedEvent[] = [];
+
+    const res = await upload(mount({ onMediaUploaded: (event) => void seen.push(event) }), phone);
+
+    expect(res.status).toBe(200);
+    const [stored] = await listMedia(t.db, TENANT, (k) => k);
+    expect((await readFile(join(dir, stored.url!))).equals(plain)).toBe(true);
+    expect(stored.size).toBe(plain.length);
+    expect(seen.map((event) => [event.size, event.data?.equals(plain)])).toEqual([[plain.length, true]]);
+  });
+
+  it("refuses a picture it can't clean, and says why", async () => {
+    const scan = new File([Buffer.from("49492a0008000000", "hex")], "scan.tif", { type: "image/tiff" });
+
+    const res = await upload(mount(), scan);
+
+    expect(res.status).toBe(422);
+    expect(Failed.parse(await res.json()).error).toMatch(/Export it as a JPEG/);
+    expect(await listMedia(t.db, TENANT, (k) => k)).toHaveLength(0);
   });
 });
 

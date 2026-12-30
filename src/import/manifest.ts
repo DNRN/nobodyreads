@@ -14,6 +14,8 @@ import { z } from "zod";
 import type { Database } from "../db/index.js";
 import { insertMedia } from "../content/db.js";
 import type { MediaStorage } from "../media/storage.js";
+import { UnreadableFileError } from "../media/upload/bytes.js";
+import { cleanPicture } from "../media/upload/picture.js";
 import type { DocumentOutline } from "./types.js";
 
 /** A manifest as it survives the client round-trip, re-checked at apply time. */
@@ -55,9 +57,10 @@ export interface ManifestEntry {
 export interface StagedMedia {
   manifest: ManifestEntry[];
   /**
-   * Outline image srcs that could not be staged: remote URLs, or relative
-   * paths with no matching file in the archive. The proposal cannot use
-   * them, so they surface to the owner instead of silently vanishing.
+   * Outline image srcs that could not be staged: remote URLs, relative paths
+   * with no matching file in the archive, and pictures that can't be cleaned
+   * of what a camera wrote into them. The proposal cannot use them, so they
+   * surface to the owner instead of silently vanishing.
    */
   unstaged: string[];
 }
@@ -106,14 +109,18 @@ export async function stageMedia(options: StageMediaOptions): Promise<StagedMedi
       unstaged.push(src);
       continue;
     }
-    const bytes = options.assets.get(key);
-    if (!bytes) {
+    const asset = options.assets.get(key);
+    const ext = posixPath.extname(key).toLowerCase();
+    const mimeType = MIME_BY_EXTENSION[ext];
+    if (!asset || !mimeType) {
       unstaged.push(src);
       continue;
     }
-    const ext = posixPath.extname(key).toLowerCase();
-    const mimeType = MIME_BY_EXTENSION[ext];
-    if (!mimeType) {
+    let bytes: Buffer;
+    try {
+      bytes = await cleanPicture(asset);
+    } catch (err) {
+      if (!(err instanceof UnreadableFileError)) throw err;
       unstaged.push(src);
       continue;
     }

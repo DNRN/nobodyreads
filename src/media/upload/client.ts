@@ -1,7 +1,8 @@
 /**
- * The browser's end of a chunked upload
+ * The browser's end of an upload into the media library: a picture in one
+ * request, audio and video in parts
  * (`docs/adr/0001-chunked-uploads-through-the-app.md`). The server's end is
- * `admin/server/modules/upload-sessions.ts`.
+ * `admin/server/modules/media.ts` and `upload-sessions.ts`.
  *
  * What has been uploaded stays uploaded. The session's id is kept in
  * `localStorage` under the file it is for, so after a dropped connection or a
@@ -28,6 +29,8 @@ const Uploaded = z.object({
   status: z.enum(["ready", "processing", "failed"]).default("ready"),
 });
 export type UploadedFile = z.infer<typeof Uploaded>;
+
+const Picture = z.object({ url: z.string() });
 
 const Limits = z.object({
   maxBytes: z.object({ audio: z.number().optional(), video: z.number().optional() }),
@@ -72,6 +75,25 @@ async function answer(res: Response): Promise<unknown> {
   // Expired, or finished without us hearing of it: the answer to an earlier
   // `complete` can get lost on the way.
   throw new UploadRefused("This upload is no longer open. If the file isn't in your library, upload it again.");
+}
+
+/**
+ * Upload a picture, and answer with its address. Errors carry a message for the
+ * author. Never tried twice: an answer that got lost would leave a second copy.
+ */
+export async function uploadPicture(file: File, adminBase: string): Promise<string> {
+  const body = new FormData();
+  body.append("file", file);
+  const res = await fetch(`${adminBase}/media/upload`, {
+    method: "POST",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    body,
+  });
+  const stored: unknown = await res.json().catch(() => null);
+  const picture = Picture.safeParse(stored);
+  if (res.ok && picture.success) return picture.data.url;
+  throw new Error(Failure.safeParse(stored).data?.error ?? `${file.name} couldn't be uploaded. Try again.`);
 }
 
 /** The largest file this site takes in each format, as in "2 GB". A missing one can't be uploaded. */

@@ -8,14 +8,15 @@ import type { VideoProbe } from "./video.js";
  * boxes are read; the media data and its sample tables are skipped over.
  */
 
-/** A box's payload, `[start, end)` in the file. */
-interface Box {
+/** A box, which begins at `at`, and its payload, `[start, end)` in the file. */
+export interface Box {
   type: string;
+  at: number;
   start: number;
   end: number;
 }
 
-type Span = Pick<Box, "start" | "end">;
+export type Span = Pick<Box, "start" | "end">;
 
 /** Sample entry types → our codec names. Anything else keeps its own four letters. */
 const CODECS: Record<string, string> = {
@@ -115,7 +116,7 @@ export async function readMp4(file: ByteSource): Promise<VideoProbe> {
 }
 
 /** The boxes directly inside `within`, in file order. */
-async function* boxes(file: ByteSource, within: Span): AsyncGenerator<Box> {
+export async function* boxes(file: ByteSource, within: Span): AsyncGenerator<Box> {
   for (let at = within.start; at + 8 <= within.end; ) {
     const head = await file.read(at, 16);
     let size = head.readUInt32BE(0);
@@ -129,7 +130,7 @@ async function* boxes(file: ByteSource, within: Span): AsyncGenerator<Box> {
     }
     if (size < headerBytes) return;
     const end = Math.min(at + size, within.end);
-    yield { type: head.toString("latin1", 4, 8), start: at + headerBytes, end };
+    yield { type: head.toString("latin1", 4, 8), at, start: at + headerBytes, end };
     at = end;
   }
 }

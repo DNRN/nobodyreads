@@ -65,19 +65,6 @@
     }
   }
 
-  async function upload(file: File): Promise<string> {
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch(`${adminBase}/media/upload`, {
-      method: "POST",
-      headers: { Accept: "application/json" },
-      credentials: "same-origin",
-      body: fd,
-    });
-    if (!res.ok) throw new Error("Upload failed");
-    return (await res.json()).url as string;
-  }
-
   function onPicked({ url }: { url: string; name: string }) {
     if (picking === "favicon") {
       faviconValue = url;
@@ -192,11 +179,5 @@
 </section>
 
 {#if picking}
-  <MediaPicker
-    listUrl={`${adminBase}/media/list`}
-    {upload}
-    onSelect={onPicked}
-    onClose={() => (picking = null)}
-    onError={(m: string) => console.error(m)}
-  />
+  <MediaPicker {adminBase} onSelect={onPicked} onClose={() => (picking = null)} />
 {/if}

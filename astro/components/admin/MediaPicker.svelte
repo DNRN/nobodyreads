@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { uploadPicture } from "nobodyreads/upload-client";
 
   interface MediaItem {
     id: string;
@@ -9,28 +10,27 @@
   }
 
   interface Props {
-    /** `${adminBase}/media/list` — tenant-scoped by the server. */
-    listUrl: string;
-    /** Uploads one file and resolves to its public URL. */
-    upload: (file: File) => Promise<string>;
+    /** The library behind it is tenant-scoped by the server. */
+    adminBase: string;
     onSelect: (item: { url: string; name: string }) => void;
     onClose: () => void;
-    onError?: (message: string) => void;
   }
 
-  let { listUrl, upload, onSelect, onClose, onError }: Props = $props();
+  let { adminBase, onSelect, onClose }: Props = $props();
 
   let items = $state<MediaItem[]>([]);
   let loading = $state(true);
   let failed = $state(false);
   let uploading = $state(false);
+  /** Why the last upload failed. */
+  let problem = $state("");
   let dialogEl: HTMLElement;
 
   async function load() {
     loading = true;
     failed = false;
     try {
-      const res = await fetch(listUrl, {
+      const res = await fetch(`${adminBase}/media/list`, {
         headers: { Accept: "application/json" },
         credentials: "same-origin",
       });
@@ -53,15 +53,16 @@
     if (files.length === 0) return;
 
     uploading = true;
+    problem = "";
     let lastUrl = "";
     let lastName = "";
     try {
       for (const file of files) {
-        lastUrl = await upload(file);
+        lastUrl = await uploadPicture(file, adminBase);
         lastName = file.name;
       }
-    } catch {
-      onError?.("Image upload failed");
+    } catch (err) {
+      problem = err instanceof Error ? err.message : "The upload failed. Try again.";
       return;
     } finally {
       uploading = false;
@@ -115,6 +116,9 @@
     </div>
 
     <div class="media-modal-body">
+      {#if problem}
+        <p class="error" role="alert">{problem}</p>
+      {/if}
       {#if loading}
         <div class="media-modal-loading">Loading…</div>
       {:else if failed}

@@ -7,6 +7,8 @@ import { createMediaStorage } from "nobodyreads/storage";
 const ctx = requireAdminContext(Astro.locals);
 const mediaBase = `${ctx.adminBase}/media`;
 
+const notDeleted = Astro.url.searchParams.get("error") === "delete";
+
 const db = await initDb();
 const storage = createMediaStorage();
 const items = await listMedia(db, ctx.tenantId, (key) => storage.url(key));
@@ -48,6 +50,11 @@ const postMedia = offeredPostFormats(ctx)
           Using {formatSize(totalBytes)} across {items.length} {items.length === 1 ? "file" : "files"}.
         </p>
       </div>
+      {notDeleted && (
+        <p class="error" role="alert">
+          The file couldn't be deleted, so it can still be opened at its address. Try again in a moment.
+        </p>
+      )}
 
       <!-- Upload form -->
       <div class="editor-list-section">

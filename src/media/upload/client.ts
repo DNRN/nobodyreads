@@ -155,7 +155,7 @@ export async function uploadInParts(
   } catch (err) {
     if (signal?.aborted || err instanceof UploadRefused) localStorage.removeItem(key);
     // Frees the stored parts now. Failing that, the server's sweep does. A file
-    // that `complete` turned down has had its parts deleted already.
+    // that `complete` turned down has been discarded by then, or left to the sweep.
     if (signal?.aborted) fetch(url, { method: "DELETE", credentials: "same-origin" }).catch(() => {});
     throw err;
   }

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "../db/index.js";
 import type { MediaStatus, PlayableVideo } from "../content/types.js";
 import { media } from "./schema.js";
-import type { MediaStorage } from "./storage.js";
+import { deleteLeftovers, type MediaStorage } from "./storage.js";
 import type { VideoProbe } from "./upload/video.js";
 
 /**
@@ -160,7 +160,7 @@ export async function beginVideoProcessing(
  *
  * Returns false when the result came too late to use: the video was deleted,
  * failed, ran past its deadline or moved on to another run. The run's files are
- * deleted then and nothing else changes.
+ * deleted then, or logged when they won't go, and nothing else changes.
  */
 export async function completeVideoProcessing(
   db: Database,
@@ -208,7 +208,7 @@ export async function completeVideoProcessing(
       await db
         .delete(media)
         .where(and(inArray(media.mediaId, fileIds), eq(media.tenantId, tenantId)));
-      await Promise.all(files.map((f) => storage.delete(f.storageKey)));
+      await deleteLeftovers(storage, files.map((f) => f.storageKey));
       return false;
     }
     // Reported before; the first report stands.
@@ -225,7 +225,7 @@ export async function completeVideoProcessing(
       ),
     )
     .returning({ storageKey: media.storageKey });
-  await Promise.all(replaced.map((f) => storage.delete(f.storageKey)));
+  await deleteLeftovers(storage, replaced.map((f) => f.storageKey));
   return true;
 }
 
@@ -362,10 +362,13 @@ export async function getMediaProgress(
  * has no such file. Takes every key from the tenant's own rows, never from the
  * request.
  *
- * The object goes first, so a storage failure leaves a row to try again with.
- * A video's derived files go last: a run reporting back meanwhile either finds
- * the row gone and deletes its own files, or wrote them in time to be deleted
- * here.
+ * What is stored goes first, so a storage failure throws and leaves the row to
+ * try again with. It goes one after the other, and what readers play last, so a
+ * video that is still there still plays.
+ *
+ * A run reporting back meanwhile either finds the row gone and deletes its own
+ * files, or wrote them in time to be deleted here, once more at the end. One that
+ * won't go then is only logged: the row is gone.
  */
 export async function deleteMedia(
   db: Database,
@@ -374,29 +377,28 @@ export async function deleteMedia(
   tenantId: string,
   mediaId: string,
 ): Promise<boolean> {
-  const isFile = and(
-    eq(media.mediaId, mediaId),
-    eq(media.tenantId, tenantId),
-    isNull(media.sourceMediaId),
-  );
-  const [file] = await db.select().from(media).where(isFile).limit(1);
-  if (!file) return false;
+  const found = await findWithDerived(db, tenantId, mediaId);
+  if (!found) return false;
+  const { file } = found;
 
-  await storage.delete(file.storageKey);
+  const made: string[] = [];
+  if (file.processingRun) {
+    // By name and not by row: a run that died after storing them left no rows.
+    const { playback, poster } = videoDerivedKeys(keyPrefix, mediaId, file.processingRun);
+    made.push(poster, playback);
+  }
+  const plays = servedFile(found)?.storageKey;
+  for (const key of [file.storageKey, ...made]) if (key !== plays) await storage.delete(key);
+  if (plays) await storage.delete(plays);
+
   const [derived] = await db.batch([
     db
       .delete(media)
       .where(and(eq(media.sourceMediaId, mediaId), eq(media.tenantId, tenantId)))
       .returning({ storageKey: media.storageKey }),
-    db.delete(media).where(isFile),
+    db.delete(media).where(and(eq(media.mediaId, mediaId), eq(media.tenantId, tenantId))),
   ]);
 
-  const keys = new Set(derived.map((f) => f.storageKey));
-  if (file.processingRun) {
-    // A run that died after storing its files left them without rows.
-    const { playback, poster } = videoDerivedKeys(keyPrefix, mediaId, file.processingRun);
-    keys.add(playback).add(poster);
-  }
-  await Promise.all([...keys].map((key) => storage.delete(key)));
+  await deleteLeftovers(storage, new Set([...made, ...derived.map((f) => f.storageKey)]));
   return true;
 }

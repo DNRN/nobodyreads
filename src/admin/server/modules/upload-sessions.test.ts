@@ -11,7 +11,7 @@ import { createTestDb, type TestDb } from "../../../test/db.js";
 import { makeWav, WAV_SAMPLE_RATE as SAMPLE_RATE } from "../../../test/wav.js";
 import { LocalMediaStorage } from "../../../media/storage.js";
 import { media, uploadSession } from "../../../media/schema.js";
-import { UPLOAD_CHUNK_BYTES } from "../../../media/upload/session.js";
+import { UPLOAD_CHUNK_BYTES, discardUploadSessions } from "../../../media/upload/session.js";
 import { passthroughVideoPipeline } from "../../../media/video-passthrough.js";
 import type { VideoPipeline, VideoProcessingEvent } from "../../../media/video-processing.js";
 import { listMedia } from "../../../content/db.js";
@@ -208,6 +208,22 @@ describe("chunked upload sessions", () => {
     expect(await readdir(partsDir(sessionId))).toEqual([]);
   });
 
+  it("still says why a file is rejected, or that it is cancelled, when its parts won't go yet", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = mount();
+    const rejected = await uploadAllParts(app, makeWav(SAMPLE_RATE), "audio/mpeg");
+    const cancelled = await uploadAllParts(app, makeWav(SAMPLE_RATE));
+    vi.spyOn(storage, "delete").mockRejectedValue(new Error("403"));
+
+    const res = await complete(app, rejected);
+
+    expect(res.status).toBe(422);
+    expect(Failed.parse(await res.json()).error).toContain("audio/wav");
+    expect((await app.request(`/media/upload-session/${cancelled}`, { method: "DELETE" })).status).toBe(204);
+    // What the sweep goes by.
+    expect(await t.db.select().from(uploadSession)).toHaveLength(2);
+  });
+
   it("refuses an unsupported type before anything is stored", async () => {
     const res = await start(mount(), { filename: "a.flac", mimeType: "audio/flac", size: 100 });
 
@@ -285,6 +301,29 @@ describe("chunked upload sessions", () => {
 
     expect(await readdir(partsDir(old.sessionId))).toEqual([]);
     expect((await putPart(app, old.sessionId, 0, file)).status).toBe(404);
+  });
+
+  it("sweeps the rest when the parts of one won't go", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = mount();
+    const file = makeWav(SAMPLE_RATE);
+    const [stuck, other] = [await uploadAllParts(app, file), await uploadAllParts(app, file)];
+    await t.db.update(uploadSession).set({ createdAt: 1 });
+    const works = storage.delete.bind(storage);
+    vi.spyOn(storage, "delete").mockImplementation(async (key) => {
+      if (key.includes(stuck)) throw new Error("403");
+      await works(key);
+    });
+
+    const { sessionId: started } = await startWav(app, file);
+
+    expect(await readdir(partsDir(other))).toEqual([]);
+    const left = async () => (await t.db.select().from(uploadSession)).map((row) => row.sessionId);
+    expect((await left()).sort()).toEqual([stuck, started].sort());
+
+    // A host deleting an account discards them itself, and has to hear of it.
+    await expect(discardUploadSessions(t.db, storage, "tenants/t1/", TENANT)).rejects.toThrow("1 of 2 uploads");
+    expect(await left()).toEqual([stuck]);
   });
 
   it("tells a client that comes back which parts it still has to send", async () => {

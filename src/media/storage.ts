@@ -101,7 +101,10 @@ export interface MediaStorage {
    * With `range`, only those bytes; it must lie inside the object.
    */
   openRead(key: string, range?: ByteRange): Promise<Readable | null>;
-  /** Delete a file by key. */
+  /**
+   * Delete a file by key. A file that isn't there counts as deleted. An error
+   * means that it may still be there, for anyone who has its address.
+   */
   delete(key: string): Promise<void>;
   /** Return the public URL for a stored key. */
   url(key: string): string;
@@ -111,6 +114,21 @@ export interface MediaStorage {
    * Returns true if handled, false if not found.
    */
   serve(key: string, res: ServerResponse, options?: ServeOptions): Promise<boolean>;
+}
+
+/**
+ * Clean up objects that nothing points at any more. One that won't go is logged
+ * and left: it takes up room, which is no reason to fail what led here.
+ */
+export async function deleteLeftovers(
+  storage: Pick<MediaStorage, "delete">,
+  keys: Iterable<string>,
+): Promise<void> {
+  await Promise.all(
+    [...keys].map((key) =>
+      storage.delete(key).catch((err) => console.error(`storage: ${key} is left over, it could not be deleted:`, err)),
+    ),
+  );
 }
 
 // --- Local filesystem implementation ---
@@ -188,7 +206,7 @@ export class LocalMediaStorage implements MediaStorage {
     }
 
     await rename(partialPath, destPath);
-    await Promise.all(partKeys.map((k) => this.delete(k)));
+    await deleteLeftovers(this, partKeys);
     // Parts usually share a per-upload folder that is now empty. Object stores
     // have no folders to leave behind; a filesystem would keep one per upload.
     // `rmdir` only removes empty directories, so a shared one survives.
@@ -341,13 +359,8 @@ export class GcsMediaStorage implements MediaStorage {
   }
 
   async delete(key: string): Promise<void> {
-    try {
-      const client = await this.getClient();
-      const file = client.bucket(this.bucket).file(key);
-      await file.delete();
-    } catch {
-      // Ignore not-found errors
-    }
+    const client = await this.getClient();
+    await client.bucket(this.bucket).file(key).delete({ ignoreNotFound: true });
   }
 
   url(key: string): string {
@@ -377,14 +390,14 @@ export class GcsMediaStorage implements MediaStorage {
       // The client drops every other field from a compose request.
       if (cacheControl) await dest.setMetadata({ cacheControl });
     } catch (err) {
-      await Promise.all([...joined, destKey].map((k) => this.delete(k)));
+      await deleteLeftovers(this, [...joined, destKey]);
       throw err;
     }
 
     // Only now, not through `combine`'s own `deleteSourceObjects`: that would
     // drop parts a failed later round still needs, and reports a failed
     // clean-up as a failed join.
-    await Promise.all([...partKeys, ...joined].map((k) => this.delete(k)));
+    await deleteLeftovers(this, [...partKeys, ...joined]);
     return { key: destKey, url: this.url(destKey) };
   }
 
@@ -512,13 +525,14 @@ export class S3MediaStorage implements MediaStorage {
   }
 
   async delete(key: string): Promise<void> {
+    const client = await this.getClient();
     try {
-      const client = await this.getClient();
       await client.send(
         new this.sdk.DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
       );
-    } catch {
-      // Ignore not-found errors
+    } catch (err) {
+      // S3 itself doesn't mind a missing object, but some that work like it do.
+      if (!(err instanceof Error && err.name === "NoSuchKey")) throw err;
     }
   }
 
@@ -585,7 +599,7 @@ export class S3MediaStorage implements MediaStorage {
       throw err;
     }
 
-    await Promise.all(partKeys.map((k) => this.delete(k)));
+    await deleteLeftovers(this, partKeys);
     return { key: destKey, url: this.url(destKey) };
   }
 

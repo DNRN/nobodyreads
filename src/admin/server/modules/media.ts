@@ -149,7 +149,12 @@ export function createMediaRoutes(ctx: AdminModuleContext): Hono {
   });
 
   app.post("/media/delete/:id", async (c) => {
-    await deleteMedia(db, storage, keyPrefix, tenantId, c.req.param("id"));
+    try {
+      await deleteMedia(db, storage, keyPrefix, tenantId, c.req.param("id"));
+    } catch (err) {
+      console.error("media delete failed:", err);
+      return c.redirect(`${adminBase}/media?error=delete`);
+    }
     return c.redirect(`${adminBase}/media`);
   });
 

@@ -175,6 +175,9 @@ export async function discardSession(
  * cron job to keep abandoned parts from piling up. Without it every session
  * goes, which is what deleting a tenant needs — part keys are this module's
  * layout, so a host must not try to enumerate them itself.
+ *
+ * A session whose parts can't be deleted keeps its rows for the next sweep and
+ * doesn't hold up the others. Throws at the end when there was one.
  */
 export async function discardUploadSessions(
   db: Database,
@@ -194,8 +197,12 @@ export async function discardUploadSessions(
           : lt(uploadSession.createdAt, options.createdBefore),
       ),
     );
+  const failures: unknown[] = [];
   for (const session of sessions) {
-    await discardSession(db, storage, keyPrefix, session);
+    await discardSession(db, storage, keyPrefix, session).catch((err) => failures.push(err));
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, `${failures.length} of ${sessions.length} uploads could not be discarded`);
   }
   return sessions.length;
 }

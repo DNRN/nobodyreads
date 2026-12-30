@@ -200,6 +200,39 @@ describe("a result nobody can use", () => {
   });
 });
 
+describe("a report while storage won't delete", () => {
+  beforeEach(() => {
+    storage.delete = async () => {
+      throw new Error("403");
+    };
+  });
+
+  it("still says that the result came too late, and names what is left", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const video = await processing();
+    await expire();
+
+    expect(await finish(video, video.run)).toBe(false);
+
+    expect(await rowIds()).toEqual(["v1"]);
+    const { playback, poster } = videoDerivedKeys(PREFIX, "v1", video.run);
+    expect(log.mock.calls.join()).toContain(playback);
+    expect(log.mock.calls.join()).toContain(poster);
+  });
+
+  it("still makes the video ready when an earlier run's files won't go", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const video = await processing();
+    await finish(video, video.run);
+    await restart("second");
+
+    expect(await finish(video, "second")).toBe(true);
+
+    const { playback } = videoDerivedKeys(PREFIX, "v1", "second");
+    expect(await getPlayableVideo(t.db, TENANT, "v1", (key) => key)).toMatchObject({ url: playback });
+  });
+});
+
 describe("a failed run", () => {
   it("says why, and the first reason stands", async () => {
     const { run } = await processing();
@@ -265,6 +298,70 @@ describe("deleteMedia", () => {
     expect(await progress("v1")).toBeNull();
   });
 
+  it.each(["the upload", "what readers play", "the poster"])(
+    "keeps a video that plays, to try again with, when %s can't be deleted",
+    async (what) => {
+      const video = await processing();
+      await finish(video, video.run);
+      const { playback, poster } = videoDerivedKeys(PREFIX, "v1", video.run);
+      const stuck = { "the upload": video.storageKey, "what readers play": playback, "the poster": poster }[what];
+      const { delete: works } = storage;
+      storage.delete = async (key) => {
+        if (key === stuck) throw new Error("403");
+        await works(key);
+      };
+
+      await expect(deleteMedia(t.db, storage, PREFIX, TENANT, "v1")).rejects.toThrow("403");
+      expect(await getPlayableVideo(t.db, TENANT, "v1", (key) => key)).toMatchObject({ url: playback });
+      expect(stored).toContain(playback);
+
+      storage.delete = works;
+      expect(await deleteMedia(t.db, storage, PREFIX, TENANT, "v1")).toBe(true);
+      expect(stored).toEqual(new Set());
+      expect(await rowIds()).toEqual([]);
+    },
+  );
+
+  it("keeps what readers play when its run reports halfway and then the poster can't be deleted", async () => {
+    const video = await processing();
+    const { playback, poster } = videoDerivedKeys(PREFIX, "v1", video.run);
+    const { delete: works } = storage;
+    storage.delete = async (key) => {
+      if (key === poster) throw new Error("403");
+      await works(key);
+      if (key === video.storageKey) await finish(video, video.run);
+    };
+
+    await expect(deleteMedia(t.db, storage, PREFIX, TENANT, "v1")).rejects.toThrow("403");
+
+    expect(await getPlayableVideo(t.db, TENANT, "v1", (key) => key)).toMatchObject({ url: playback });
+    expect(stored).toContain(playback);
+  });
+
+  it.each([
+    [1, "reports them"],
+    [2, "reports them"],
+    [3, "reports them"],
+    [3, "dies"],
+  ])("takes the files a run stores once %i of the video's are deleted, and then %s", async (after, then) => {
+    const video = await processing();
+    const { playback, poster } = videoDerivedKeys(PREFIX, "v1", video.run);
+    const { delete: works } = storage;
+    let deletes = 0;
+    storage.delete = async (key) => {
+      await works(key);
+      if (++deletes !== after) return;
+      if (then === "dies") stored.add(playback).add(poster);
+      else expect(await finish(video, video.run)).toBe(true);
+    };
+
+    await deleteMedia(t.db, storage, PREFIX, TENANT, "v1");
+
+    expect(deletes).toBeGreaterThan(after);
+    expect(stored).toEqual(new Set());
+    expect(await rowIds()).toEqual([]);
+  });
+
   it("finds the files of a run that crashed before reporting them", async () => {
     const { mediaId, run } = await processing();
     const { playback, poster } = videoDerivedKeys(PREFIX, mediaId, run);
@@ -324,11 +421,16 @@ describe("passthroughVideoPipeline", () => {
     expect(await pipeline().accept(probe)).toEqual({ ok: false, reason: expect.stringMatching(reason) });
   });
 
-  it("has the video ready at once, as uploaded", async () => {
-    await beginVideoProcessing(t.db, pipeline(), HOUR, {
+  const upload = () => {
+    stored.add("v1.mp4");
+    return beginVideoProcessing(t.db, pipeline(), HOUR, {
       tenantId: TENANT, mediaId: "v1", keyPrefix: PREFIX, storageKey: "v1.mp4", originalName: "a.mp4",
       mimeType: "video/mp4", size: 1, probe: h264,
     });
+  };
+
+  it("has the video ready at once, as uploaded", async () => {
+    await upload();
 
     expect(await progress()).toMatchObject({ status: "ready", width: 2160, height: 3840, durationSeconds: 60 });
     expect(await rowIds()).toEqual(["v1"]);
@@ -336,5 +438,20 @@ describe("passthroughVideoPipeline", () => {
     expect(await getPlayableVideo(t.db, TENANT, "v1", (key) => key)).toMatchObject({ url: "v1.mp4", posterUrl: null });
     expect(await listMedia(t.db, TENANT, (key) => key)).toMatchObject([{ id: "v1", url: "v1.mp4" }]);
     expect(await getPlayableVideo(t.db, "t2", "v1", (key) => key)).toBeNull();
+  });
+
+  it("has a video that still plays when it can't be deleted", async () => {
+    await upload();
+    const { delete: works } = storage;
+    // Anything but the upload, which is what plays.
+    storage.delete = async (key) => {
+      if (key !== "v1.mp4") throw new Error("503");
+      await works(key);
+    };
+
+    await expect(deleteMedia(t.db, storage, PREFIX, TENANT, "v1")).rejects.toThrow("503");
+
+    expect(await getPlayableVideo(t.db, TENANT, "v1", (key) => key)).toMatchObject({ url: "v1.mp4" });
+    expect(stored).toContain("v1.mp4");
   });
 });

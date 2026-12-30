@@ -4,7 +4,7 @@
 -- Adding or altering a table is a THREE-file change:
 --   1. the feature's Drizzle slice (e.g. src/content/schema.ts) — typed queries
 --   2. this file — the DDL that actually creates tables on a fresh database
---   3. migrateColumns() in src/shared/db.ts — an ALTER so existing DBs catch up
+--   3. ADDED_COLUMNS in src/shared/db.ts — so existing databases catch up
 -- Keep all three in sync. Drizzle Kit is configured but not used for migrations.
 
 -- Tenants (only used in platform mode)

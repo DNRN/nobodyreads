@@ -5,10 +5,10 @@ import { createTestDb, type TestDb } from "../test/db.js";
  * The test trap this file exists to spring.
  *
  * `createTestDb()` builds its database from `schema.sql` alone — it never runs
- * `migrateColumns()`. A column added *only* to the ALTER list in
- * `shared/db.ts` therefore exists in production and is invisible to every
- * single test, so the whole suite passes green against a schema that does not
- * match the one that ships. These assertions fail loudly instead.
+ * the migration in `shared/db.ts`. A column added *only* to `ADDED_COLUMNS`
+ * there therefore exists in production and is invisible to every single test,
+ * so the whole suite passes green against a schema that does not match the one
+ * that ships. These assertions fail loudly instead.
  */
 
 let t: TestDb;

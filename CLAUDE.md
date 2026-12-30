@@ -87,7 +87,7 @@ astro/
 
 ### Data model
 
-SQLite via Drizzle ORM and `@libsql/client`. Schema in `schema.sql` (mirrored in `src/db/schema.ts`). All content tables carry a `tenant_id` column. `initDb()` applies the schema and runs lightweight column migrations on startup.
+SQLite via Drizzle ORM and `@libsql/client`. Schema in `schema.sql` (mirrored in the Drizzle tables that `src/db/schema/index.ts` collects). All content tables carry a `tenant_id` column. On startup, `initDb()` applies the schema and adds the columns an older database lacks, all or nothing; a failure stops the start.
 
 Page kinds: `home` (one per tenant, served at `/`), `post` (at `/posts/:slug`), `page` (at `/:slug`).
 

@@ -92,14 +92,14 @@ describe("site tokens survive a Milkdown round-trip", () => {
   });
 
   /**
-   * The reason these need a node at all. An underscore is emphasis syntax, so a
-   * token key carrying one is escaped when it travels as plain text — and
-   * `{{my\_token}}` matches nothing at render time, so it ships to the reader
-   * as literal braces.
+   * The reason these need a node at all. An underscore at either end of a word
+   * is emphasis syntax, so a token key with one there is escaped when it travels
+   * as plain text — and `{{\_note}}` matches nothing at render time, so it ships
+   * to the reader as literal braces.
    */
   it("would be corrupted without a node of its own", () => {
-    const out = roundTrip(plain, "Welcome to {{my_token}} today.\n");
-    expect(out).toContain("{{my\\_token}}");
+    const out = roundTrip(plain, "Welcome to {{_note}} today.\n");
+    expect(out).toContain("{{\\_note}}");
   });
 
   it("leaves a camelCase token intact even without a node", () => {

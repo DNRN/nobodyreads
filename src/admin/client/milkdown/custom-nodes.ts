@@ -12,12 +12,12 @@
  * Milkdown preserves verbatim.
  *
  * Site tokens earn a node for exactly that reason and not for looks: token keys
- * may contain underscores (`theme-io.ts` validates them as JS identifiers), and
- * as plain text the serializer writes `{{my_token}}` back as `{{my\_token}}`,
- * which then renders as a literal on the page. Anything shaped like a token is
- * given a node, whether or not a value is defined for it — the editor has no
- * list of valid keys, and a chip reading "unknown token" is a better answer than
- * silent corruption.
+ * may start or end with an underscore (`theme-io.ts` validates them as JS
+ * identifiers), and as plain text the serializer writes `{{_note}}` back as
+ * `{{\_note}}`, which then renders as a literal on the page. Anything shaped
+ * like a token is given a node, whether or not a value is defined for it — the
+ * editor has no list of valid keys, and a chip reading "unknown token" is a
+ * better answer than silent corruption.
  *
  * Wiring per construct:
  *   - one shared `$remark` plugin   → parse-side transform (text → mdast nodes)

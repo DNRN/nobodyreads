@@ -45,9 +45,9 @@ export function hasEmbedToken(text: string): boolean {
 /**
  * Key grammar for a site token, matching the `customTokens` key validation in
  * `theme-io.ts` (a JS identifier). Underscores are legal and load-bearing here:
- * a key like `my_token` is what forced these to be modelled as a Milkdown atom
- * node, because the Markdown serializer escapes `_` in plain text and would
- * write back `{{my\_token}}`.
+ * a key like `_note` is what forced these to be modelled as a Milkdown atom
+ * node, because the Markdown serializer escapes a `_` at either end of a word
+ * and would write back `{{\_note}}`.
  */
 const TOKEN_KEY = "[a-zA-Z_][a-zA-Z0-9_]*";
 

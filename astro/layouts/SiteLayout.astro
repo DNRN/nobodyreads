@@ -1,23 +1,28 @@
 ---
 import type { LayoutOptions } from "../../src/content/types.js";
-import { escapeHtml } from "../../src/shared/http.js";
-import { buildMetaTags, buildStructuredData, navHref } from "../../src/shared/seo.js";
-import { initDb } from "../../src/shared/db.js";
-import { DEFAULT_TENANT_ID } from "../../src/shared/types.js";
-import { getSiteTemplate } from "../../src/shared/site-bundle.js";
-import { fontLinkHref } from "../../src/template/fonts.js";
-import {
-  getSiteSettings,
-  resolveSiteIdentity,
-  resolveMediaValue,
-} from "../../src/shared/site-settings.js";
-import { createMediaStorage } from "../../src/media/storage.js";
-import ClientRouter from "astro/components/ClientRouter.astro";
 import type { SiteTemplateDefinition } from "../../src/template/types.js";
-import { generateCss, generateHtml } from "../../src/template/generate.js";
-import { DEFAULT_TEMPLATE } from "../../src/template/defaults.js";
-import { resolveHeroShape } from "../../src/template/components/hero.js";
-import { isEmailEnabled } from "../../src/subscription/email.js";
+import ClientRouter from "astro/components/ClientRouter.astro";
+// From the package, as in the admin pages. A host bundles whatever comes from
+// ../../src, so its pages would connect to and prepare the database again.
+import {
+  DEFAULT_TEMPLATE,
+  DEFAULT_TENANT_ID,
+  buildMetaTags,
+  buildStructuredData,
+  createMediaStorage,
+  escapeHtml,
+  fontLinkHref,
+  generateCss,
+  generateHtml,
+  getSiteSettings,
+  getSiteTemplate,
+  initDb,
+  isEmailEnabled,
+  navHref,
+  resolveHeroShape,
+  resolveMediaValue,
+  resolveSiteIdentity,
+} from "nobodyreads";
 
 const { options, templateOverride, showCommunity = true } = Astro.props as {
   options: LayoutOptions;

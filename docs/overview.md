@@ -931,7 +931,7 @@ These are intentional constraints documented here so future changes stay aligned
 | `npm run post -- <file.md>` | Publish Markdown file to database |
 | `npm test` | Vitest (see [test.md](./test.md)) |
 
-Production Docker image uses a multi-stage build; the container runs `standalone.ts` with a mounted volume for `data/` (SQLite) and optionally `media/`.
+The Docker image holds the whole repository with its build and dev dependencies, so that the scripts above run inside it. It starts `dist/standalone.js` on port 3000, with mounted volumes for `data/` (SQLite) and, while storage is local, `media/`. `.dockerignore` keeps the owner's database, uploads and credentials out of it.
 
 ---
 

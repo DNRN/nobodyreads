@@ -324,14 +324,34 @@ teaser only, and the feed never summarises a gated post at all.
 
 ## Docker
 
+Build the image, give the new site its home page and theme, and start it:
+
 ```bash
 docker build -t nobodyreads .
-docker run -p 3000:3000 \
-  -e DATABASE_URL=file:data/blog.db \
+
+docker run --rm -v "$(pwd)/data:/app/data" -e SITE_NAME="My Blog" \
+  nobodyreads npm run site:bootstrap
+
+docker run -d --name nobodyreads -p 3000:3000 \
+  -v "$(pwd)/data:/app/data" \
+  -v "$(pwd)/media:/app/media" \
   -e SITE_NAME="My Blog" \
-  -v $(pwd)/data:/app/data \
+  -e SITE_URL=http://localhost:3000 \
+  -e EDITOR_PASSWORD="choose a password" \
   nobodyreads
 ```
+
+Your plot is at `http://localhost:3000`, and its admin at `/admin`.
+
+- **Keep both folders.** `data/` is the database and `media/` what you upload.
+- **Set `EDITOR_PASSWORD`.** Without it, anyone who can reach the port can edit.
+- **On a real address,** put a proxy with HTTPS in front and set `SITE_URL` to that
+  address. Over plain HTTP browsers don't keep the admin's login, though Chrome and
+  Firefox make an exception for `localhost`.
+- **Files from `config/`** are mounted like the folders, for example
+  `-v "$(pwd)/config/storage.config.json:/app/config/storage.config.json"`.
+- **The [scripts](#scripts)** run inside the container:
+  `docker exec nobodyreads npm run post -- content/hello-world.md`.
 
 ## Using as a library
 
@@ -425,7 +445,7 @@ nobodyreads/
 ├── scripts/                  # Bootstrap, publish, and utility scripts
 ├── content/                  # Example Markdown content
 ├── schema.sql                # Database schema
-├── Dockerfile                # Multi-stage container build
+├── Dockerfile                # Container image
 ├── astro.config.mjs          # Astro configuration
 ├── drizzle.config.ts         # Drizzle Kit configuration
 └── vitest.config.ts          # Test configuration

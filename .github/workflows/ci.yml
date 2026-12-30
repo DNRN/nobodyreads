@@ -42,3 +42,16 @@ jobs:
                   cache: npm
             - run: npm ci
             - run: npm run build
+
+    # The README's Docker section, step by step. The front page is a 404 until
+    # site:bootstrap has run, so this also proves that scripts work in the image.
+    docker:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - run: docker build -t nobodyreads .
+            - run: docker run --rm -v "$PWD/data:/app/data" nobodyreads npm run site:bootstrap
+            - run: docker run -d --name plot -p 3000:3000 -v "$PWD/data:/app/data" nobodyreads
+            - run: curl -sS --fail --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:3000/
+            - if: failure()
+              run: docker logs plot

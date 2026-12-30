@@ -65,14 +65,14 @@ The current suite focuses on library logic and Hono route handlers. It does **no
 
 - End-to-end or browser tests (Astro admin UI, public site pages, editor client bundles).
 - Integration tests against real GCS/S3/email providers.
-- The standalone CLI server (`src/standalone.ts`) or Docker image smoke tests.
+- The standalone CLI server (`src/standalone.ts`), apart from CI opening the front page of the Docker image.
 - Editor/admin route factories beyond what is indirectly covered by export smoke tests.
 
 Manual verification is still useful for admin UI changes (`npm run dev`, `npm run dev:astro`) and publish flows (`npm run post -- <file.md>`).
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `npm run typecheck`, `npm test` and `npm run build` on pushes and PRs to `main`.
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm run typecheck`, `npm test` and `npm run build` on pushes and PRs to `main`. It also builds the Docker image and starts a new site in it, the way the README describes.
 
 ## Adding tests
 

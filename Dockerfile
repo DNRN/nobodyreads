@@ -1,39 +1,23 @@
-# nobodyreads — self-hosted blog engine
-# Build: docker build -t nobodyreads .
-# Run:   docker run -p 3000:3000 nobodyreads
-
-FROM node:20-alpine AS base
+# nobodyreads, self-hosted. The commands are in README.md, under "Docker".
+#
+# The image keeps the whole repository and the dev dependencies, because the
+# scripts in package.json (site:bootstrap, post) run from source.
+FROM node:26-alpine
 WORKDIR /app
 
-# --- Install dependencies ---
-FROM base AS deps
-COPY package*.json ./
+# Node ignores Ctrl+C and `docker stop` when it is a container's first process.
+RUN apk add --no-cache tini
+ENTRYPOINT ["tini", "--"]
+
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
-# --- Build TypeScript + Astro ---
-FROM deps AS build
-COPY tsconfig.json ./
-COPY astro.config.mjs ./
-COPY src ./src
-COPY astro ./astro
-COPY content ./content
-COPY public ./public
+# What stays out is in .dockerignore.
+COPY . .
 RUN npm run build
 
-# --- Final image ---
-FROM base AS app
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY package.json ./
-COPY public ./public
-COPY content ./content
-COPY schema.sql ./schema.sql
-COPY robots.txt ./robots.txt
-COPY scripts ./scripts
-
 ENV NODE_ENV=production
-ENV PORT=8080
-
-EXPOSE 8080
+ENV PORT=3000
+EXPOSE 3000
 
 CMD ["node", "dist/standalone.js"]

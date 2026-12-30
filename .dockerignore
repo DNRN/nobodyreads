@@ -1,0 +1,21 @@
+# Built inside the image
+**/node_modules
+dist
+.astro
+
+# The owner's own: mounted when it runs, never part of the image
+data
+media
+.env
+.env.*
+config/storage.config.json
+config/email.config.json
+
+# Tools and their local settings
+.git
+.agents
+.claude
+.cursor
+**/*.local
+**/.DS_Store
+*.log

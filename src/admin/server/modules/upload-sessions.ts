@@ -87,6 +87,12 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
     video: Math.min(ctx.maxVideoUploadBytes ?? DEFAULT_MAX_VIDEO_UPLOAD_BYTES, ceiling),
   };
 
+  /** When storage won't let go of the parts now, the sweep tries again a day on. */
+  const discard = (session: UploadSession) =>
+    discardSession(db, storage, keyPrefix, session).catch((err) =>
+      console.error(`upload session ${session.sessionId} is left to the sweep:`, err),
+    );
+
   /**
    * What the uploaded parts really are, before the file exists at any public
    * key. Throws when they can't be read.
@@ -232,7 +238,7 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
       return c.json({ error: "Could not check the file; try finishing the upload again" }, 502);
     }
     if (!checked.ok) {
-      await discardSession(db, storage, keyPrefix, session);
+      await discard(session);
       return c.json({ error: checked.reason }, 422);
     }
 
@@ -304,7 +310,7 @@ export function createUploadSessionRoutes(ctx: AdminModuleContext): Hono {
   app.delete("/media/upload-session/:id", async (c) => {
     const session = await getOpenSession(db, tenantId, c.req.param("id"));
     if (!session) return c.json({ error: "No open upload session" }, 404);
-    await discardSession(db, storage, keyPrefix, session);
+    await discard(session);
     return c.body(null, 204);
   });
 

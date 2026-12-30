@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Hono } from "hono";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { z } from "zod";
 import { createTestDb, type TestDb } from "../../../test/db.js";
 import { LocalMediaStorage } from "../../../media/storage.js";
@@ -37,6 +38,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -157,13 +159,23 @@ describe("a post's video in the library", () => {
     await storage.put(poster, Buffer.from("made"), "image/jpeg");
 
     await mount({ tenantId: "someone-else" }).request("/media/delete/v1", { method: "POST" });
-    expect(await storage.openRead(playback)).not.toBeNull();
+    expect(await text((await storage.openRead(playback))!)).toBe("made");
 
     const res = await mount().request("/media/delete/v1", { method: "POST" });
 
     expect(res.status).toBe(302);
     expect(await listMedia(t.db, TENANT, (k) => k)).toEqual([]);
     for (const key of ["v1.mp4", playback, poster]) expect(await storage.openRead(key)).toBeNull();
+  });
+
+  it("stays in the library, and its author hears so, when storage won't delete it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(storage, "delete").mockRejectedValue(new Error("403"));
+
+    const res = await mount().request("/media/delete/v1", { method: "POST" });
+
+    expect(res.headers.get("location")).toBe("/admin/media?error=delete");
+    expect((await listMedia(t.db, TENANT, (k) => k)).map((m) => m.id)).toEqual(["v1"]);
   });
 
   it("deletes an ordinary file as before", async () => {

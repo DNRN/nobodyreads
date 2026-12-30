@@ -407,6 +407,16 @@ Configured via `config/storage.config.json` (or `STORAGE_CONFIG` env var), not e
 
 Upload metadata is recorded in the `media` table. Site settings (logo, favicon, OG image) can reference media keys, resolved to public URLs at render time via `resolveMediaValue()`.
 
+`deleteMedia()` takes a file out of the library only once storage has let go of it
+and of what was made from it. Until then the file stays there, with an error, for its
+owner to try again. So a backend's `delete` has to fail when the file may still be
+there, and only then: one that was never there counts as deleted. Parts of an upload
+that won't go wait for the next sweep.
+
+Clean-up nobody can act on logs what is left and carries on (`deleteLeftovers()`):
+parts once they are joined, what a failed join left, and the files of a video's run
+that was replaced, reported too late, or reported while its video was being deleted.
+
 A host with a backend of its own implements `MediaStorage`. Besides whole-buffer
 `put`, it has to stream a file from disk (`putFile`), join uploaded parts
 (`assemble`) and read a byte range (`openRead(key, { start, end })`, both ends
@@ -492,7 +502,7 @@ A run can die without reporting, so a video still `processing` past its deadline
 that on read, and `listMedia()` and the status route report it that way; a host
 querying `media` itself must use it too, never the `status` column alone. A
 result that arrives after that, or for a deleted video or an earlier run, is
-thrown away with its files.
+thrown away, and its files are deleted.
 
 Derived files never appear in the library, and `deleteMedia()` removes them with
 their video, even when a crashed run left no rows for them.

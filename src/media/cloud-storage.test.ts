@@ -30,6 +30,8 @@ const objects = new Map<string, StoredObject>();
 let combines: { sources: string[]; dest: string }[] = [];
 /** Makes composing into this object fail. */
 let brokenDest: string | null = null;
+/** Makes deleting this object fail, as when the bucket won't have it or can't be reached. */
+let undeletable: string | null = null;
 
 class FakeGcsFile {
   metadata: Omit<StoredObject, "data"> = {};
@@ -43,8 +45,9 @@ class FakeGcsFile {
   async setMetadata(metadata: Omit<StoredObject, "data">) {
     Object.assign(objects.get(this.name)!, metadata);
   }
-  async delete() {
-    if (!objects.delete(this.name)) throw new Error("404");
+  async delete({ ignoreNotFound = false }: { ignoreNotFound?: boolean } = {}) {
+    if (this.name === undeletable) throw new Error("403");
+    if (!objects.delete(this.name) && !ignoreNotFound) throw new Error("404");
   }
   createReadStream({ start = 0, end = Infinity }: { start?: number; end?: number } = {}) {
     return Readable.from([objects.get(this.name)!.data.subarray(start, end + 1)]);
@@ -97,7 +100,8 @@ vi.mock("@aws-sdk/client-s3", () => {
     async send(command: Command) {
       const { Key, Range, Body, ContentLength, ContentType, CacheControl } = command.input;
       if (command instanceof DeleteObjectCommand) {
-        objects.delete(Key as string);
+        if (Key === undeletable) throw new Error("403");
+        if (!objects.delete(Key as string)) throw Object.assign(new Error("missing"), { name: "NoSuchKey" });
         return {};
       }
       if (command instanceof CreateMultipartUploadCommand) {
@@ -151,6 +155,7 @@ beforeEach(async () => {
   objects.clear();
   combines = [];
   brokenDest = null;
+  undeletable = null;
 });
 
 afterEach(async () => {
@@ -199,6 +204,36 @@ describe.each([
     expect([...objects]).toEqual([
       ["out.mp3", { data: Buffer.from("0,1,2,"), contentType: "audio/mpeg", cacheControl: "immutable" }],
     ]);
+  });
+
+  it("deletes a file for good, and takes one that isn't there as deleted", async () => {
+    const storage = create();
+    await storage.put("a.jpg", Buffer.from("jpeg"), "image/jpeg");
+
+    await storage.delete("a.jpg");
+    await storage.delete("a.jpg");
+
+    expect(objects.size).toBe(0);
+  });
+
+  it("says so when a file may still be there", async () => {
+    const storage = create();
+    await storage.put("a.jpg", Buffer.from("jpeg"), "image/jpeg");
+    undeletable = "a.jpg";
+
+    await expect(storage.delete("a.jpg")).rejects.toThrow("403");
+  });
+
+  it("has joined a file even when one of its parts won't go", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const storage = create();
+    for (const n of [0, 1, 2]) await storage.put(`parts/${n}`, Buffer.from(`${n},`), "application/octet-stream");
+    undeletable = "parts/1";
+
+    await storage.assemble(["parts/0", "parts/1", "parts/2"], "out.mp3", "audio/mpeg");
+
+    expect([...objects.keys()].sort()).toEqual(["out.mp3", "parts/1"]);
+    expect(log.mock.calls.join()).toContain("parts/1");
   });
 
   it("reads exactly the asked-for bytes, both ends included", async () => {
@@ -254,6 +289,14 @@ describe("GcsMediaStorage.assemble", () => {
     brokenDest = null;
     await storage().assemble(parts, "out.mp4", "video/mp4");
     expect(objects.get("out.mp4")!.data.toString()).toBe(inOrder(100));
+  });
+
+  it("reports why joining failed, not that cleaning up after it did too", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    brokenDest = "out.mp4";
+    undeletable = "upload-sessions/s1/0.joined";
+
+    await expect(storage().assemble(storeParts(100), "out.mp4", "video/mp4")).rejects.toThrow("503");
   });
 
   it("leaves nothing behind when a crash cuts it short and the upload is then discarded", async () => {

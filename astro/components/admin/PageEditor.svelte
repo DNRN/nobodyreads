@@ -428,9 +428,11 @@
   });
 
   // The gate's toast outlives its cause otherwise: switching to text, attaching
-  // the file or the end of processing resolves it, so it goes too.
+  // the file or the end of processing resolves it, so it goes too. The gate is
+  // read before the check, because an effect only reruns for what it has read.
   $effect(() => {
-    if (mediaGateToast && mediaGateToast.message !== mediaGate) {
+    const gate = mediaGate;
+    if (mediaGateToast && mediaGateToast.message !== gate) {
       if (toast === mediaGateToast) toast = null;
       mediaGateToast = null;
     }

@@ -135,7 +135,7 @@ Anything not handled by Hono falls through to Astro, which renders public pages 
 
 SQLite via Drizzle ORM and `@libsql/client`. Schema is in `schema.sql` and mirrored in the Drizzle tables that `src/db/schema/index.ts` collects. On startup, `initDb()` applies the schema and adds what a database from an earlier version lacks, all or nothing. If that fails, the server doesn't start and says why.
 
-With a hosted database (Turso), every request at startup keeps the first visitor of a cold start waiting, so `initDb()` needs three for a database that is up to date.
+With a hosted database (Turso), every request at startup keeps the first visitor of a cold start waiting, so `initDb()` needs three for a database that is up to date. A connection that gets no answer within 2.5 seconds is given up and another one opened, up to three (`src/shared/db-fetch.ts`); this holds for every query, not only at startup.
 
 | Table | Purpose |
 |-------|---------|

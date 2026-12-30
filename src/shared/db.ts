@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import * as schema from "../db/schema/index.js";
 import type { Database } from "../db/index.js";
 import { validateCustomQuery } from "../content/custom-view-sql.js";
+import { createDatabaseFetch } from "./db-fetch.js";
 import { SCHEMA_SQL } from "./schema-sql.generated.js";
 
 // --- Database connection ---
@@ -27,6 +28,7 @@ export async function initDb(): Promise<Database> {
     const client = createClient({
       url,
       authToken: process.env.TURSO_AUTH_TOKEN || undefined,
+      fetch: createDatabaseFetch(),
     });
 
     // Local SQLite only — Turso rejects PRAGMA over the remote protocol.

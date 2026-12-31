@@ -1,5 +1,4 @@
 import type { Readable } from "node:stream";
-import { parseStream } from "music-metadata";
 
 /**
  * What an accepted audio file is, once its bytes have been looked at:
@@ -91,6 +90,9 @@ export async function probeAudio(
   size: number,
   declared: AudioType,
 ): Promise<AudioProbe> {
+  // Loaded by the first audio file, not by every start of the server.
+  const { parseStream } = await import("music-metadata");
+
   let format;
   try {
     ({ format } = await parseStream(stream, { size }, { duration: false, skipCovers: true }));

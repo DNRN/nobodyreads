@@ -404,7 +404,7 @@ Configured via `config/storage.config.json` (or `STORAGE_CONFIG` env var), not e
 | Backend | Class | Notes |
 |---------|-------|-------|
 | `local` (default) | `LocalMediaStorage` | Files in `media/`; served by Hono at `/media/:key` |
-| `gcs` | `GcsMediaStorage` | Requires `@google-cloud/storage` |
+| `gcs` | `GcsMediaStorage` | Google Cloud Storage; `keyFile` is optional on GCP |
 | `s3` | `S3MediaStorage` | S3-compatible (R2, MinIO, etc.) via optional `endpoint` |
 
 Upload metadata is recorded in the `media` table. Site settings (logo, favicon, OG image) can reference media keys, resolved to public URLs at render time via `resolveMediaValue()`.

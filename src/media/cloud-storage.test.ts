@@ -16,7 +16,7 @@ import {
 /**
  * The cloud backends against in-memory buckets that keep the providers' rules:
  * GCS joins at most 32 objects a call, and neither forgives a missing one. The
- * clients are optional and loaded at runtime, so they are replaced whole.
+ * clients are loaded when first used, so they are replaced whole.
  */
 
 interface StoredObject {

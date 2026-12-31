@@ -1,8 +1,8 @@
 import { expect, it, vi } from "vitest";
 
-it("starts without the libraries that only a payment, an AI request, an import or a recording needs", async () => {
+it("starts without the libraries that only some requests need", async () => {
   const loaded: string[] = [];
-  for (const library of ["stripe", "openai", "@anthropic-ai/sdk", "@google/genai", "linkedom", "jszip", "music-metadata"]) {
+  for (const library of ["stripe", "openai", "@anthropic-ai/sdk", "@google/genai", "linkedom", "jszip", "music-metadata", "@google-cloud/storage"]) {
     vi.doMock(library, () => {
       loaded.push(library);
       return { default: class {} };

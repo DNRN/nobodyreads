@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 import type { Readable } from "node:stream";
+import type { Storage } from "@google-cloud/storage";
 import { pipeline, finished } from "node:stream/promises";
 import { join, dirname, extname, isAbsolute } from "node:path";
 import {
@@ -302,7 +303,7 @@ export class GcsMediaStorage implements MediaStorage {
   private bucket: string;
   private publicUrl: string;
   private keyFile?: string;
-  private storageClient: unknown | null = null;
+  private storageClient: Storage | null = null;
 
   constructor(options: {
     bucket: string;
@@ -316,16 +317,11 @@ export class GcsMediaStorage implements MediaStorage {
       `https://storage.googleapis.com/${options.bucket}`;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async getClient(): Promise<any> {
+  private async getClient(): Promise<Storage> {
     if (this.storageClient) return this.storageClient;
 
-    // Dynamic import — @google-cloud/storage is only needed when GCS backend is active.
-    // The module name is constructed at runtime to avoid TypeScript module resolution errors
-    // when the optional dependency is not installed.
-    const moduleName = "@google-cloud/" + "storage";
-    const mod = await import(/* webpackIgnore: true */ moduleName);
-    const Storage = mod.Storage;
+    // Loaded here, because only sites that keep their files on GCS need it.
+    const { Storage } = await import("@google-cloud/storage");
     this.storageClient = this.keyFile
       ? new Storage({ keyFilename: this.keyFile })
       : new Storage();

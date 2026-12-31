@@ -124,7 +124,7 @@ provided at `config/storage.config.example.json`.
 { "backend": "local", "dir": "media" }
 ```
 
-**Google Cloud Storage** (install `@google-cloud/storage`):
+**Google Cloud Storage:**
 
 ```json
 {

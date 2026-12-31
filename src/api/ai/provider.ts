@@ -1,10 +1,6 @@
 import type { SiteTemplateDefinition } from "../../template/types.js";
 import type { ThemeDiff } from "../../template/ai-theme.js";
 import type { AiProviderConfig } from "../../admin/server/modules/types.js";
-import { createOpenAiCompatibleProvider } from "./adapters/openai-compatible.js";
-import { createAnthropicProvider } from "./adapters/anthropic.js";
-import { createGeminiProvider } from "./adapters/gemini.js";
-import { createLocalProvider } from "./adapters/local.js";
 
 /**
  * Vendor-neutral AI theme provider. Given a natural-language prompt, it returns
@@ -26,17 +22,26 @@ export interface AIThemeProvider {
  * (OpenAI `json_schema`, Anthropic tool use, Gemini `responseJsonSchema`,
  * Ollama `format`). Unknown/legacy configs fall back to `openai-compatible`,
  * which covers OpenAI, OpenRouter, Together, Groq, vLLM, and most gateways.
+ *
+ * The adapter is loaded by the first request, as in `createCaller`.
  */
 export function createThemeProvider(config: AiProviderConfig): AIThemeProvider {
+  return {
+    generateThemeDiff: async (prompt, current) =>
+      (await loadProvider(config)).generateThemeDiff(prompt, current),
+  };
+}
+
+async function loadProvider(config: AiProviderConfig): Promise<AIThemeProvider> {
   switch (config.provider) {
     case "anthropic":
-      return createAnthropicProvider(config);
+      return (await import("./adapters/anthropic.js")).createAnthropicProvider(config);
     case "gemini":
-      return createGeminiProvider(config);
+      return (await import("./adapters/gemini.js")).createGeminiProvider(config);
     case "local":
-      return createLocalProvider(config);
+      return (await import("./adapters/local.js")).createLocalProvider(config);
     case "openai-compatible":
     default:
-      return createOpenAiCompatibleProvider(config);
+      return (await import("./adapters/openai-compatible.js")).createOpenAiCompatibleProvider(config);
   }
 }

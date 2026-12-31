@@ -1,4 +1,4 @@
-import Stripe from "stripe";
+import type Stripe from "stripe";
 import type { MemberIdentity } from "../../community/types.js";
 import type {
   ChargeContext,
@@ -117,7 +117,9 @@ function sanitizeDescriptorSuffix(raw: string | null | undefined): string | unde
 }
 
 export function createStripeProvider(options: StripeProviderOptions): PaymentProvider {
-  const stripe = options.client ?? new Stripe(options.secretKey);
+  let client = options.client;
+  /** Loads the library with the first payment, not with every start of the server. */
+  const stripe = async () => (client ??= new (await import("stripe")).default(options.secretKey));
   const webhookSecret = options.webhookSecret;
   const tax = options.tax?.enabled ? options.tax : null;
 
@@ -196,7 +198,7 @@ export function createStripeProvider(options: StripeProviderOptions): PaymentPro
         if (suffix) params.payment_intent_data.statement_descriptor_suffix = suffix;
       }
 
-      const session = await stripe.checkout.sessions.create(params);
+      const session = await (await stripe()).checkout.sessions.create(params);
       if (!session.url) throw new Error("Stripe returned a checkout session with no URL");
 
       return { url: session.url, sessionId: session.id };
@@ -212,7 +214,8 @@ export function createStripeProvider(options: StripeProviderOptions): PaymentPro
       // so anything that reparses and re-serialises it breaks verification.
       const payload = await req.text();
 
-      const event = await stripe.webhooks.constructEventAsync(payload, signature, webhookSecret);
+      const { webhooks } = await stripe();
+      const event = await webhooks.constructEventAsync(payload, signature, webhookSecret);
       return mapStripeEventToEntitlementEvents(event, {
         resolveChargeContext: options.resolveChargeContext,
       });
@@ -221,7 +224,7 @@ export function createStripeProvider(options: StripeProviderOptions): PaymentPro
     async getManageUrl(input): Promise<string | null> {
       if (!input.customerRef) return null;
       try {
-        const session = await stripe.billingPortal.sessions.create({
+        const session = await (await stripe()).billingPortal.sessions.create({
           customer: input.customerRef,
           return_url: input.returnUrl,
         });

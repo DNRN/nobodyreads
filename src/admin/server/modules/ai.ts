@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import OpenAI from "openai";
+import { apiError } from "../../../api/ai/api-error.js";
 import { createThemeProvider } from "../../../api/ai/provider.js";
 import { generateTheme } from "../../../api/ai/generate-theme.js";
 import { createCollectionProvider } from "../../../api/ai/collection-provider.js";
@@ -79,9 +79,8 @@ export function createAiRoutes(ctx: AdminModuleContext): Hono {
       await recordThemeGeneration(tenantId);
       return c.json({ template: result.template, diff: result.diff });
     } catch (err) {
-      if (err instanceof OpenAI.APIError) {
-        return c.json({ error: err.message }, err.status ?? 502);
-      }
+      const refusal = await apiError(err);
+      if (refusal) return c.json({ error: refusal.message }, refusal.status ?? 502);
       console.error("AI theme generation failed:", err);
       return c.json({ error: "Failed to generate theme" }, 500);
     }
@@ -183,9 +182,8 @@ export function createAiRoutes(ctx: AdminModuleContext): Hono {
       await recordThemeGeneration(tenantId);
       return c.json({ collection: result.collection });
     } catch (err) {
-      if (err instanceof OpenAI.APIError) {
-        return c.json({ error: err.message }, err.status ?? 502);
-      }
+      const refusal = await apiError(err);
+      if (refusal) return c.json({ error: refusal.message }, refusal.status ?? 502);
       return c.json({ error: err instanceof Error ? err.message : "Generation failed" }, 502);
     }
   });

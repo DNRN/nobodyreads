@@ -20,8 +20,6 @@ import { isAiConfigured } from "../../../api/ai/config.js";
 import type { AiProviderConfig, AdminModuleContext } from "./types.js";
 import { generateImportProposal } from "../../../import/agent.js";
 import { applyImportItems } from "../../../import/apply.js";
-import { extractOutline } from "../../../import/extract.js";
-import { IngestError, ingestHtml, ingestUrl, ingestZip } from "../../../import/ingest.js";
 import { parseManifest, stageMedia, type ManifestEntry } from "../../../import/manifest.js";
 import { parsePublicProposal, type ImportProposal } from "../../../import/proposal.js";
 import { validateProposal, type ProposalValidation } from "../../../import/validate.js";
@@ -70,6 +68,11 @@ export function createImportRoutes(ctx: AdminModuleContext): Hono {
     instructions: string;
     previousNotes?: string;
   }): Promise<ImportJob> => {
+    // Loaded by the first import: they read HTML and zip files with libraries
+    // that nothing else on the server needs.
+    const { extractOutline } = await import("../../../import/extract.js");
+    const { IngestError, ingestHtml, ingestUrl, ingestZip } = await import("../../../import/ingest.js");
+
     const job: ImportJob = { id: randomUUID(), tenantId, status: "running", startedAt: Date.now() };
     jobs.set(job.id, job);
 
